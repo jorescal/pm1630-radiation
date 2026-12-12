@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-11 [section] `README.md` refreshed: live public demo link (https://pm1630-public.web.app) at the top, architecture diagram and highlights, folder table updated (bridge live, `dashboard/`, `public-api/`, `public-page/`).
 - 2026-12-11 [section] `claude/project-instructions.md` full update: P6 public page live, alerting gaps closed (PRTG heartbeat, offline alarm tested), roadmap P0–P6 complete, next = open items 27–32.
 - 2026-12-11 [section] **P6 public page live** — `https://pm1630-public.web.app`: Cloud Run `pm1630-public` (aggregated, cached 60 s, read-only SA conditioned to `pm1630`), Hosting site `pm1630-public`, `config/public` off switch ON. Verified: no identifying data in the public JSON. New `public-api/`, `public-page/`. **Shared GCP change** recorded in the hub.
 - 2026-12-11 [section] Alerting gaps closed: collector heartbeat live on the Pi (PRTG #15221 Up, 4 channels; push port HTTPS 5051; `prtg_push_check.py` added after a truncated-token first attempt); "no data" alarm tested end to end (stop 4 min → offline alarms, dashboard, recovery). New open item 32 (duplicate offline/online events). **Hub interface change:** PRTG heartbeat sensor now fed — `docs/vms/prtg-vm-operational.md`.
