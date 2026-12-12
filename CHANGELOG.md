@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-12 [section] **30-day / 3-month charts verified live** (17:12 CR): grants applied, Cloud Run `pm1630-public-00002-ltn`, Hosting released; 24 hourly + 4 six-hour points since BigQuery history resumed; 10 MB billed per refresh; no device id in the JSON.
 - 2026-12-12 [section] `tools/public_long_charts_deploy.sh` (Cloud Shell one-shot: checks, dry run, grants, deploy, verify). Public page: 30-day (1-hour averages) and 3-month (6-hour averages) dose-rate charts added below the 24 h chart. `public-api/main.py` reads them from BigQuery `pm1630.raw_batches` (summary columns only, partition-pruned, de-duplicated, 500 MiB byte cap, refreshed ≤ every 15 min, last good result kept on error); `public-page/public/` draws three charts, shows "data available since …" and draws isolated points; ticks aligned to local time. `requirements.txt` + `google-cloud-bigquery`. **Shared GCP change:** SA `pm1630-public` + `bigquery.dataViewer` on dataset `pm1630`, + `bigquery.jobUser` on the project — recorded in the hub.
 - 2026-12-11 [hub] `docs/pm1630-radiation-sensor.md` status banner: current-state line (P0–P6 done, both web front ends, PRTG heartbeat, next = open items 29–32) and the stale "PRTG itself not built yet" corrected.
 - 2026-12-11 [section] `README.md` refreshed: live public demo link (https://pm1630-public.web.app) at the top, architecture diagram and highlights, folder table updated (bridge live, `dashboard/`, `public-api/`, `public-page/`).
