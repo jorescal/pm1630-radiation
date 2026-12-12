@@ -8,6 +8,7 @@ cached 60 s (`Cache-Control: public, max-age=60, s-maxage=60`), so viewers never
 (1-min mean), dose recorded since local midnight (America/Costa_Rica), 24 h chart of 15-min averages
 (Firestore), 30-day chart of 1-hour averages and 3-month chart of 6-hour averages (BigQuery
 `pm1630.raw_batches`, refreshed at most every 15 min).
+**Units:** a header switch shows µSv/h or µR/h (page-side conversion, 1 µSv = 100 µR; the API stays in µSv).
 **Never:** device id/serial, MACs, IPs, collector or AP names, battery, location. Permanent
 "proof of concept — not calibrated; not for safety decisions" banner.
 

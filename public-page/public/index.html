@@ -17,32 +17,36 @@
           <h1 id="label">PM1630 radiation monitor</h1>
           <p class="sub" id="sub">Public view · ambient dose rate from a fixed test unit · updates every minute</p>
         </div>
+        <div class="seg" role="group" aria-label="Units" id="units">
+          <button type="button" data-u="uSv" class="on" aria-pressed="true">µSv/h</button>
+          <button type="button" data-u="uR" aria-pressed="false">µR/h</button>
+        </div>
       </header>
       <p id="msg" class="msg" hidden></p>
       <main id="app" hidden>
         <section class="tiles" aria-label="Current state">
           <div class="tile"><div class="k">Sensor feed</div><div class="v" id="t-status">—</div><div class="s" id="t-age"></div></div>
-          <div class="tile"><div class="k">Dose rate now (1-min mean)</div><div class="v"><span id="t-rate">—</span> <small>µSv/h</small></div><div class="s">ambient, at the sensor</div></div>
-          <div class="tile"><div class="k">Dose recorded today</div><div class="v"><span id="t-today">—</span> <small>µSv</small></div><div class="s" id="t-todaynote"></div></div>
+          <div class="tile"><div class="k">Dose rate now (1-min mean)</div><div class="v"><span id="t-rate">—</span> <small class="u-rate">µSv/h</small></div><div class="s">ambient, at the sensor</div></div>
+          <div class="tile"><div class="k">Dose recorded today</div><div class="v"><span id="t-today">—</span> <small class="u-dose">µSv</small></div><div class="s" id="t-todaynote"></div></div>
         </section>
         <section class="card">
           <h2>Dose rate, last 24 hours</h2>
-          <p class="note">15-minute averages · µSv/h · gaps mean no data reached the server</p>
+          <p class="note">15-minute averages · <span class="u-rate">µSv/h</span> · gaps mean no data reached the server</p>
           <div class="chart" id="chart-24h"></div>
         </section>
         <section class="card">
           <h2>Dose rate, last 30 days</h2>
-          <p class="note">1-hour averages · µSv/h · gaps mean no data reached the server · <span id="cov-30d"></span></p>
+          <p class="note">1-hour averages · <span class="u-rate">µSv/h</span> · gaps mean no data reached the server · <span id="cov-30d"></span></p>
           <div class="chart" id="chart-30d"></div>
         </section>
         <section class="card">
           <h2>Dose rate, last 3 months</h2>
-          <p class="note">6-hour averages · µSv/h · gaps mean no data reached the server · <span id="cov-90d"></span></p>
+          <p class="note">6-hour averages · <span class="u-rate">µSv/h</span> · gaps mean no data reached the server · <span id="cov-90d"></span></p>
           <div class="chart" id="chart-90d"></div>
         </section>
         <section class="card">
           <h2>About this page</h2>
-          <p class="note" style="font-size:13px;line-height:1.5">A Polimaster PM1630 dosimeter sits in a fixed spot and reports over Bluetooth to a small lab computer, which forwards one summary per minute to the cloud. This page shows aggregated values only and is cached for one minute; the 30-day and 3-month charts are refreshed every 15 minutes from the long-term history. The readings come from a reverse-engineered protocol, spot-checked against the device display — they are not calibrated measurements and must not be used for any safety decision.</p>
+          <p class="note" style="font-size:13px;line-height:1.5">A Polimaster PM1630 dosimeter sits in a fixed spot and reports over Bluetooth to a small lab computer, which forwards one summary per minute to the cloud. This page shows aggregated values only and is cached for one minute; the 30-day and 3-month charts are refreshed every 15 minutes from the long-term history. The readings come from a reverse-engineered protocol, spot-checked against the device display — they are not calibrated measurements and must not be used for any safety decision. Values in µR/h and µR are converted on this page from the µSv readings (1 µSv = <span id="u-factor">100</span> µR) — not a separate measurement.</p>
         </section>
       </main>
       <p class="foot" id="gen"></p>

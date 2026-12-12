@@ -3,6 +3,29 @@ const $ = (id) => document.getElementById(id);
 const tip = $("tip");
 let data = null;
 
+// Display units. The device data is in µSv/h and µSv; µR is a display conversion only.
+// R_PER_SV: conversion used for the roentgen view — must match the PM1630's own setting
+// (confirmed against the device/vendor app before release; see docs, open item 3).
+const R_PER_SV = 100;
+const UNITS = {
+  uSv: { rate: "µSv/h", dose: "µSv", f: 1, dpRate: 3, dpDose: 3 },
+  uR:  { rate: "µR/h",  dose: "µR",  f: R_PER_SV, dpRate: 1, dpDose: 1 },
+};
+let unit = "uSv";
+try { const q = new URLSearchParams(location.search).get("units"); const s = q || localStorage.getItem("pm1630-units"); if (UNITS[s]) unit = s; } catch (e) {}
+const U = () => UNITS[unit];
+function setUnit(u) {
+  unit = u;
+  try { localStorage.setItem("pm1630-units", u); } catch (e) {}
+  document.querySelectorAll("#units button").forEach((b) => { const on = b.dataset.u === u; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  document.querySelectorAll(".u-rate").forEach((e) => (e.textContent = U().rate));
+  document.querySelectorAll(".u-dose").forEach((e) => (e.textContent = U().dose));
+  if (data && data.enabled) render();
+}
+document.querySelectorAll("#units button").forEach((b) => b.addEventListener("click", () => setUnit(b.dataset.u)));
+const fu = $("u-factor"); if (fu) fu.textContent = R_PER_SV;
+const conv = (v) => (v === null || v === undefined ? null : v * U().f);
+
 const num = (v, dp) => (v === null || v === undefined ? "—" : Number(v).toFixed(dp));
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (d) => d.toLocaleDateString([], { month: "short", day: "numeric" });
@@ -51,8 +74,8 @@ function render() {
   const st = { online: ["Online", "var(--good)"], stale: ["No recent data", "var(--warning)"], offline: ["Offline", "var(--critical)"] }[d.status] || ["Unknown", "var(--warning)"];
   $("t-status").innerHTML = `<span class="status"><span class="dot" style="background:${st[1]}"></span>${st[0]}</span>`;
   $("t-age").textContent = age(d.reading_age_s);
-  $("t-rate").textContent = num(d.rate_now_uSvh, 3);
-  $("t-today").textContent = num(d.dose_today_uSv, 3);
+  $("t-rate").textContent = num(conv(d.rate_now_uSvh), U().dpRate);
+  $("t-today").textContent = num(conv(d.dose_today_uSv), U().dpDose);
   $("t-todaynote").textContent = `since local midnight · ${d.today_minutes} minutes of data`;
   $("gen").textContent = `Generated ${new Date(d.generated_at).toLocaleString()} · aggregated and cached for 1 minute.`;
   for (const c of CHARTS) {
@@ -71,18 +94,18 @@ function chart(box, pts, c) {
   box.innerHTML = "";
   if (pts === null) { box.innerHTML = '<div class="empty">History is not available right now. This page retries every minute.</div>'; return; }
   if (!pts.length) { box.innerHTML = `<div class="empty">No data in the ${c.name}.</div>`; return; }
-  const P = pts.map((p) => ({ ...p, t: new Date(p.t).getTime() }));
+  const P = pts.map((p) => ({ ...p, t: new Date(p.t).getTime(), v: conv(p.rate_mean_uSvh) }));
   const W = box.clientWidth, H = box.clientHeight, m = { l: 48, r: 12, t: 10, b: 26 };
   const t1 = Date.now(), t0 = t1 - c.span;
-  const yMax = niceMax(Math.max(...P.map((p) => p.rate_mean_uSvh)) * 1.2);
+  const yMax = niceMax(Math.max(...P.map((p) => p.v)) * 1.2);
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
   const y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Dose rate, ${c.name}` }, box);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Dose rate in ${U().rate}, ${c.name}` }, box);
   const lead = Math.round((yMax / Math.pow(10, Math.floor(Math.log10(yMax)))) * 10) / 10, n = lead === 2 || lead === 2.5 ? 4 : 5;
   for (let i = 0; i <= n; i++) {
     const v = (yMax * i) / n;
     el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: i ? css("--grid") : css("--axis") }, svg);
-    el("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = v.toFixed(2);
+    el("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = v.toFixed(yMax >= 20 ? 0 : yMax >= 2 ? 1 : 2);
   }
   const step = c.labelStep[W < 520 ? 1 : 0];            // fewer time labels on phones
   const tz = new Date().getTimezoneOffset() * 60e3;      // ticks on local midnight / local hours
@@ -94,7 +117,7 @@ function chart(box, pts, c) {
     else if (seg.length) el("polyline", { points: seg.join(" "), fill: "none", stroke: css("--series-1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
     seg = [];
   };
-  P.forEach((p, i) => { if (i && p.t - P[i - 1].t > 1.5 * c.bucket) flush(); seg.push(`${x(p.t)},${y(p.rate_mean_uSvh)}`); });
+  P.forEach((p, i) => { if (i && p.t - P[i - 1].t > 1.5 * c.bucket) flush(); seg.push(`${x(p.t)},${y(p.v)}`); });
   flush();
   const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--axis"), visibility: "hidden" }, svg);
   const dot = el("circle", { r: 4, fill: css("--series-1"), stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, svg);
@@ -103,8 +126,8 @@ function chart(box, pts, c) {
     const bx = svg.getBoundingClientRect(), px = ((ev.clientX - bx.left) / bx.width) * W;
     let best = P[0], bd = Infinity; for (const p of P) { const dd = Math.abs(x(p.t) - px); if (dd < bd) { bd = dd; best = p; } }
     cross.setAttribute("x1", x(best.t)); cross.setAttribute("x2", x(best.t)); cross.setAttribute("visibility", "visible");
-    dot.setAttribute("cx", x(best.t)); dot.setAttribute("cy", y(best.rate_mean_uSvh)); dot.setAttribute("visibility", "visible");
-    tip.innerHTML = `<b>${c.tipTime(new Date(best.t))}–${fmtTime(new Date(best.t + c.bucket))}</b><br>average ${num(best.rate_mean_uSvh, 3)} µSv/h<br>${best.minutes} of ${c.per} minutes present`;
+    dot.setAttribute("cx", x(best.t)); dot.setAttribute("cy", y(best.v)); dot.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${c.tipTime(new Date(best.t))}–${fmtTime(new Date(best.t + c.bucket))}</b><br>average ${num(best.v, U().dpRate)} ${U().rate}<br>${best.minutes} of ${c.per} minutes present`;
     tip.hidden = false; const r = tip.getBoundingClientRect();
     tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - r.width - 8)}px`; tip.style.top = `${Math.max(8, ev.clientY - r.height - 10)}px`;
   });
@@ -112,5 +135,6 @@ function chart(box, pts, c) {
 }
 
 window.addEventListener("resize", () => data && data.enabled && render());
+setUnit(unit);
 load();
 setInterval(load, 60000);
