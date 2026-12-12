@@ -10,6 +10,13 @@ pm1630_mqtt_publish.py - PM1630 BLE -> MQTT collector (pi-pm1630, systemd unit p
   - dose_uSv published with 6 decimals (was 3) - background dose increments
     are ~0.00004 uSv/s, so 3 decimals hid them.
   - 'offline' status is published on every exit path.
+2026-12-11: optional PRTG heartbeat. If PRTG_PUSH_URL is set (EnvironmentFile; full
+  push URL incl. the sensor token, e.g. https://<prtg>:5051/<token>), every 60 s the
+  collector POSTs an HTTP IoT Push Data Advanced JSON result - but only when readings
+  arrived in that minute. No push for 15 min -> the PRTG sensor goes Down, so a
+  "device not found" loop or a dead collector alarms in PRTG. Push failures are
+  logged and never stop collection. PRTG's push port uses its self-signed cert, so
+  TLS verification is off for this one call (lab-local, VLAN 30 only).
 Decode logic unchanged (spot-validated, not formally verified - see
 pm1630-radiation-sensor.md Known limitations).
 """
@@ -17,6 +24,8 @@ import asyncio
 import getpass
 import json
 import os
+import ssl
+import urllib.request
 import struct
 import sys
 import time
@@ -36,7 +45,10 @@ MQTT_STATUS_TOPIC = "homelab/status/pm1630"
 
 STALL_TIMEOUT_S = 30   # device notifies ~1/s; 30 s of silence = stalled link
 
-state = {"last_rx": time.monotonic()}
+HEARTBEAT_S = 60
+PRTG_PUSH_URL = os.environ.get("PRTG_PUSH_URL", "").strip()
+
+state = {"last_rx": time.monotonic(), "n": 0, "last": None, "push_fail_logged": float("-inf")}
 
 
 def get_mqtt_password():
@@ -84,11 +96,41 @@ def make_mqtt_client(password):
 
 def handle_notification(mqtt_client, sender, data: bytearray):
     state["last_rx"] = time.monotonic()
+    state["n"] += 1
     ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
     d = decode(data)
     print(f"[{ts}] doseRate={d['dose_rate_uSvh']} uSv/h  dose={d['dose_uSv']} uSv  "
           f"battery={d['battery_pct']}%  stat=±{d['dr_statistics_pct']}%  flags={d['flags']:#04x}")
     mqtt_client.publish(MQTT_TOPIC, json.dumps(d), qos=0, retain=True)
+    state["last"] = d
+
+
+def push_heartbeat(n, d):
+    """POST one PRTG 'HTTP IoT Push Data Advanced' result. Runs in a worker thread."""
+    body = {"prtg": {"text": f"{n} readings in the last minute", "result": [
+        {"channel": "Readings per minute", "value": n},
+        {"channel": "Dose rate", "value": d["dose_rate_uSvh"], "float": 1, "decimalmode": "All", "customunit": "uSv/h"},
+        {"channel": "Battery", "value": d["battery_pct"], "unit": "Percent"},
+        {"channel": "Statistical uncertainty", "value": d["dr_statistics_pct"], "unit": "Percent"},
+    ]}}
+    req = urllib.request.Request(PRTG_PUSH_URL, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    ctx = ssl._create_unverified_context()  # PRTG probe's self-signed certificate
+    with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+        return r.status
+
+
+async def heartbeat_tick():
+    n, d = state["n"], state["last"]
+    state["n"] = 0
+    if not PRTG_PUSH_URL or n == 0 or d is None:
+        return
+    try:
+        await asyncio.to_thread(push_heartbeat, n, d)
+    except Exception as e:  # never let monitoring break collection; log at most every 30 min
+        if time.monotonic() - state["push_fail_logged"] > 1800:
+            print(f"PRTG heartbeat push failed: {e.__class__.__name__}: {e}")
+            state["push_fail_logged"] = time.monotonic()
 
 
 def publish_offline(mqtt_client):
@@ -123,6 +165,9 @@ async def main():
         async with BleakClient(device.address, disconnected_callback=on_disconnect) as client:
             print(f"Connected: {client.is_connected}\n")
             state["last_rx"] = time.monotonic()
+            next_beat = time.monotonic() + HEARTBEAT_S
+            if PRTG_PUSH_URL:
+                print("PRTG heartbeat enabled (every 60 s while readings flow).")
             await client.start_notify(
                 INSTRUMENT_DATA_UUID,
                 lambda sender, data: handle_notification(mqtt_client, sender, data),
@@ -133,6 +178,9 @@ async def main():
                 if idle > STALL_TIMEOUT_S:
                     print(f"No data for {idle:.0f} s - exiting for systemd restart.")
                     break
+                if time.monotonic() >= next_beat:
+                    next_beat += HEARTBEAT_S
+                    await heartbeat_tick()
             if client.is_connected:
                 try:
                     await client.stop_notify(INSTRUMENT_DATA_UUID)
