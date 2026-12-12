@@ -315,6 +315,16 @@ Project copy: `pm1630-bridge/pm1630_bridge.py`, `requirements.txt`, `pm1630-brid
 
 Dose increment per minute uses the device's cumulative counter delta (60 s windows are long enough at background — see Scripts → Dose-counter resolution).
 
+### P5 — private dashboard (✅ live 2026-12-11)
+
+- **Firebase added to `{{GCP_PROJECT_ID}}` on 2026-12-11** (user-approved; cannot be undone — Firebase services can be disabled, Firebase itself cannot be removed; deleting the Firebase project would delete the whole GCP project incl. OSL). Blaze plan (billing was already on), Google Analytics **off**. IAM is shared with the GCP project.
+- **Auth:** Google provider only; support e-mail the owner; authorised domains: defaults + `pm1630-dashboard.web.app`. Signing in grants nothing by itself.
+- **Hosting:** own site **`pm1630-dashboard`** (`https://pm1630-dashboard.web.app`), web app `pm1630-dashboard`; the project's default site is left unused (OSL's to decide). Code in `dashboard/` (static, no build step; Firebase config read from the reserved `/__/firebase/init.json`, nothing project-specific committed). Headers: no-cache, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`.
+- **Firestore rules for `pm1630`** (`dashboard/firestore.rules`, first deploy 2026-12-11 — replaced the creation-time rules): browsers may only **read** `devices`, `devices/*/minutes`, `alarms`, and only with a verified e-mail listed in `access/{email}`; `access/{email}` is created with an admin token from Cloud Shell (owner added 2026-12-11). Everything else denied; the Admin SDK in Cloud Run is unaffected. **Verified 2026-12-11:** unauthenticated REST reads of `devices`, `alarms`, `config/thresholds`, `access` → `403 PERMISSION_DENIED`; signed in as the owner → live data.
+- **Deploy:** from Cloud Shell (`firebase-tools` 15.37.0, already authenticated): `firebase deploy --only hosting,firestore:rules --project {{GCP_PROJECT_ID}}` in `dashboard/` (see `dashboard/README.md`).
+- **Verified live 2026-12-11 19:38 CR:** status Online (last batch 35–55 s), 0.129 µSv/h, cumulative 1,194.002 µSv (+3.46 µSv since Dec 10 18:17 ≈ 0.138 µSv/h, consistent with the hourly bars of ~0.13–0.15 µSv), 24 h history from the Firestore minutes (covers the BigQuery gap), two `collector_offline` alarms Dec 10 19:31/19:32 CR.
+- **Observations to follow up (not yet explained):** (a) battery 98 % (Dec 10 18:17) → 85 % (Dec 11 19:38) — ~13 points/day with a permanent BLE connection would empty it in about a week, which could also explain a future "device not found" loop (hypothesis, open item 29); (b) since the power-cycle the device reports ±1 % statistical uncertainty and a nearly flat minute band, versus ±25 % before — likely the device's own averaging after restart, not a pipeline change (to check against the LCD, open item 30); (c) the two Dec 10 offline alarms are unacknowledged and the dashboard has no acknowledge button yet (open item 31).
+
 ### Meraki off switch (two levels)
 
 1. `config/public.show_meraki = false` → API stops serving Meraki fields, dashboards hide them — immediate.
@@ -336,7 +346,7 @@ Dose increment per minute uses the device's cumulative counter delta (60 s windo
 | P2 | Proxmox LXC + read-only MQTT user `gcp-bridge` — ✅ 2026-12-10 | **homelab** |
 | P3 | `gcp-bridge` service (Python, systemd): subscribe, 60 s batches (raw + summary), local buffer/replay, immediate alarm/offline events — ✅ live 2026-12-10 | this project |
 | P4 | Pub/Sub topic + BigQuery subscription (history) — ✅ flowing since 2026-12-11 (subscriptions recreated, never expire) | this project |
-| P5 | Private dashboard (Firebase Hosting + Auth, realtime) | this project |
+| P5 | Private dashboard (Firebase Hosting + Auth, realtime) — ✅ live 2026-12-11 (`dashboard/`, site `pm1630-dashboard`) | this project |
 | P6 | `pm1630-public` endpoint (cached) + public page | this project |
 | P7 (later) | Meraki AP observations of the PM1630, with the two-level off switch | this project |
 
@@ -567,9 +577,12 @@ Sources: [MR MQTT Data Streaming](https://documentation.meraki.com/Wireless/Oper
 20. **Handoff-doc corrections to pass back to ONC HQ Lab** — PM1630 is `Trusted: yes` / `Paired: no` (not paired); Pi reachable as `pi-pm1630.local` / `{{PI_PM1630_IP}}`, `pi-pm1630.lab.local` unconfirmed; collector now retains telemetry and has a stall watchdog (2026-09-26).
 21. **Root cause of the Sep 24 BLE drop** — unknown; the watchdog makes it recoverable, but watch the journal for repeat `BLE disconnected` / connect-timeout patterns.
 22. **Power-loss resilience (homelab-owned, optional)** — repeated site outages risk SD-card corruption (already happened once in Sep). Options if it becomes a problem: small UPS / pass-through power bank, read-only root (overlay FS), spare pre-flashed card. Persistent journal (capped) would also preserve evidence across reboots. Not pursued as of 2026-10-07 by user's choice.
-23. **Real-time dashboard (GCP)** — added 2026-10-08, prioritised before items 11/14/15. Phases P0–P6 in the Real-Time Dashboard section. **P0–P4 done (2026-12-11); next P5** (Firebase Hosting + Auth not enabled yet).
+23. **Real-time dashboard (GCP)** — added 2026-10-08, prioritised before items 11/14/15. Phases P0–P6 in the Real-Time Dashboard section. **P0–P5 done (2026-12-11); next: alerting gaps (25–26), then P6 public page.**
 24. ~~**Homelab request: Proxmox LXC for `gcp-bridge` + read-only MQTT user `gcp-bridge`**~~ — **closed 2026-12-10:** CT built, MQTT user live (PM1630 topics only; the Meraki topic waits for P7). Original request: (read on `homelab/telemetry/pm1630/#`, `homelab/status/pm1630`, `homelab/telemetry/ble/meraki` and `/#`) — homelab-owned, needed for dashboard phase P3.
 25. **Collector heartbeat for PRTG** (added 2026-12-10) — the hub's `IoT push: pi-pm1630 heartbeat` sensor (HTTP IoT Push Data Advanced, down after 15 min without a push) has no sender. Add a small periodic POST from the collector, sent only while readings are flowing, so a "device not found" loop like Dec 3–10 alarms within minutes.
 26. **Backend "no data" alarm** — the bridge now emits `collector_offline` after 180 s without readings; confirm the ingest turns it into a monitoring-center alarm and test it once (e.g. stop the collector for 4 min).
 27. **Lost BigQuery window 2026-12-10 19:06 → 12-11 ~18:50 CR** — optional backfill from the Firestore minute summaries (30-day TTL) into `raw_batches`/a summary table; raw ~1 Hz readings for that window are gone. Decide before ~2027-01-09.
 28. **Delete the Oct 8 `test-device` row** from `raw_batches` (DML) — still pending.
+29. **PM1630 battery drain under a permanent BLE connection** (added 2026-12-11) — 98 % → 85 % in ~25 h. Watch the dashboard's battery tile for a few days; if confirmed, decide on charging routine / connection duty-cycling; add a low-battery alarm in ingest (threshold to be chosen from the device's own low-battery behaviour, not guessed).
+30. **Uncertainty ±1 % / flat minute band since the 2026-12-10 power-cycle** — compare with the device LCD and the vendor app; confirm whether the PM1630 switched averaging mode. Decode treated as spot-validated only.
+31. **Dashboard: acknowledge alarms** — needs a narrowly scoped rules `update` on `alarms/{id}` (`acknowledged`, `acknowledged_by`, `acknowledged_at` only, viewer role) or a Cloud Run endpoint; then acknowledge the two Dec 10 offline alarms.
