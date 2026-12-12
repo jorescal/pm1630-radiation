@@ -1,9 +1,11 @@
-> Last updated: 2026-09-26
+> Last updated: 2026-12-11
 > Split out of ONC HQ Lab (homelab project) on 2026-08-15 — see that project's `mqtt-vm-operational.md`, `ip-vlan-plan.md`, and `homelab_build_plan_v5.md` for the interface-only pointer left behind there, and this project's own instructions doc for scope/roadmap/working style.
 
 # PM1630 Radiation Sensor — Protocol, Pipeline & Verification
 
 > Status: ✅ Decode protocol reverse-engineered and verified. ✅ MQTT publish pipeline built and verified end-to-end (2026-08-15), currently sinking into the ONC HQ Lab homelab's mqtt broker as a test environment. ✅ Pi collector (`pi-pm1630`) live since 2026-09-03, verified and hardened 2026-09-26 (stall watchdog, retained telemetry, LWT). ✅ PRTG collector-side requirements (retain/LWT/persistent connection) met 2026-09-26 — PRTG itself not built yet (homelab). 🔄 Mobile app redesigned 2026-09-26 as a real-time personal exposure monitor with a global GPS exposure map (iOS + Android, phone as collector, local alarms + supervisor/RSO escalation, GCP backend) — see Mobile App section; not yet built. 🆕 Meraki integration architecture (MR33/MR18 capabilities, MQTT streaming vs Scanning API vs Dashboard API, automation endpoint map, verification plan) designed 2026-09-26 — see "Meraki Integration Architecture" section; not yet built or verified.
+>
+> ✅ 2026-12-10/11: **lab → GCP path live** — `gcp-bridge` CT built (hub), bridge deployed, batches reach Cloud Run every 60 s and BigQuery again after the Pub/Sub subscriptions were recreated (they had expired). Collector restart-loop incident found and fixed the same day — see Scripts → Incident 2026-12.
 >
 > ✅ 2026-09-26: `pi-pm1630` state verified directly on the Pi (unit file, script, journal, BlueZ). Collector hardened the same day after a 49-hour silent stall — see Scripts → Incident. Scripts, Data plane and Roadmap sections now reflect the Pi, not the retired Mac.
 
@@ -121,6 +123,13 @@ Published JSON shape (2026-09-26 — `dose_uSv` now 6 decimals, was 3; values il
 - Pi rebooted uncleanly three times (logged as Sep 28, Oct 5, Oct 7 — timestamps are the fake-hwclock restore time, not the real boot time) due to **site power outages** (confirmed by user); the service recovered on its own each time. `vcgencmd get_throttled` = `0x0`, no SD/ext4 errors in the kernel log. Pi is on a surge suppressor (not a UPS).
 - **Journal is volatile** (journald reports no persistent journal despite `/var/log/journal` existing), so collector/BLE history is lost at each reboot. User chose not to investigate further.
 
+#### Incident ≤2026-12-03 → 12-10: collector restart loop, PM1630 not found (fixed 2026-12-10)
+
+- **Found** during a status check on 2026-12-10: the hub broker log showed `pi-pm1630-collector` connecting and disconnecting every ~35 s on every retained day (Dec 3–10, ~2,500 reconnects/day). The Pi journal confirmed the loop: `Scanning for a device matching 'PM1630'...` → 15 s later `Device not found - exiting for systemd restart.` → systemd restart 15 s later; restart counter 3,204 since the last boot (~31 h at ~35 s per cycle). BlueZ `Powered: yes`. Start date unknown (the broker log only goes back to Dec 3; the Pi journal is volatile).
+- **Cause:** the Pi could not see the PM1630 over BLE at all (the script connects to MQTT first, then scans 15 s — hence the 17 s MQTT sessions). Pi, BlueZ and broker were healthy.
+- **Fix:** the user power-cycled the devices; readings resumed at once (18:17:30 CR: ~0.14 µSv/h, battery 98 %, `flags=0x00`, cumulative 1,190.54 µSv).
+- **Why nothing alerted:** PRTG's Ping on the Pi stayed Up; its `IoT push: pi-pm1630 heartbeat` sensor has no sender yet (Down by design); the GCP "no data" alarm did not exist because the bridge was not deployed. See open items 25–26.
+
 #### Dose-counter resolution (observed 2026-09-26)
 
 The device's cumulative dose is a float32 in Sv. At ~940 µSv one float32 step is ≈ 0.00006 µSv, while one second at background (~0.13 µSv/h) adds only ≈ 0.000036 µSv. The counter therefore stays flat for several seconds and then moves in lumps (e.g. identical `940.203201` for 6 s; later steps of +0.000407 / +0.000233 µSv per second). Averaged over 02:23:05 → 02:42:03 (1,138 s) the counter rose 0.048487 µSv ≈ 0.153 µSv/h, broadly consistent with the displayed ~0.13 µSv/h dose rate. Consequence for the app's dose-increment design: use counter deltas over longer windows (or when the rate is elevated) and dose rate × Δt for short intervals at background — see Mobile App → Dosimetry model. Step size grows as the lifetime counter grows.
@@ -231,6 +240,7 @@ pi-pm1630 ─MQTT─▶ homelab broker ◀─MQTT─ Aparta MR33 (homelab/teleme
 - **Device token** `pm1630-device-token-pi-pm1630` in Secret Manager — generated locally with `openssl`, piped straight in, never printed.
 - **Firebase Hosting / Auth / FCM not enabled yet** — needed at P5 (dashboard) and for phones later.
 - **Verified 2026-10-08 (run in Cloud Shell):** Firestore `pm1630` created (`freeTier: false`, delete protection on); topics, dataset, tables, view, BigQuery + dead-letter subscriptions, service account, conditional Firestore role, token secret all created. End-to-end test: a JSON batch with integer-microsecond timestamps and a nested `readings` array landed in `raw_batches` and the `readings` view within 60 s; dead-letter empty. A `test-device` row remains in history (delete later with DML once out of the streaming buffer).
+- **⚠️ 2026-12-11: the three subscriptions had expired.** `pm1630-readings-to-bq`, `pm1630-alarms-to-bq` and `pm1630-deadletter-hold` were created 2026-10-08 with Pub/Sub's **default 31-day inactivity expiration**; with no traffic after the Oct 8 tests they were removed automatically (~Nov 8; audit log shows no DeleteSubscription call). The topics have no retention, so the first ~24 h of bridge batches (2026-12-10 19:06 → 2026-12-11 ~18:50 CR) were dropped before BigQuery; Firestore minute summaries for that window exist until their 30-day TTL. **Recreated 2026-12-11** from the Mac's `gcloud` with the same settings plus `--expiration-period=never` (`expirationPolicy {}`), and `roles/pubsub.subscriber` for the Pub/Sub service agent on both BigQuery subscriptions (dead-letter forwarding). Verified: new batches in `raw_batches` within 90 s. **Rule from now on: every `pm1630-*` subscription is created with `--expiration-period=never`.**
 - Note: the project IAM policy is now **version 3** (conditional binding). Future unconditional `gcloud projects add-iam-policy-binding` calls may need `--condition=None`.
 
 ### P1b — `pm1630-ingest` Cloud Run service (✅ deployed and tested 2026-10-08)
@@ -245,7 +255,7 @@ Project copy: `pm1630-ingest/main.py`, `requirements.txt`, `Procfile` (Flask + g
 - **Verified 2026-10-08:** URL `{{PM1630_INGEST_URL}}` (equivalent newer form `{{PM1630_INGEST_URL_ALT}}`); revision `00002` serves `/health` → `{"ok":true}`; Firestore TTL on `minutes.expire_at` **ACTIVE**; bad token → 401; good batch → 200 (`dose_increment_uSv` 0.0 for a single-reading first batch, as designed); row landed in BigQuery `raw_batches` with `source = pi-pm1630`; Firestore `devices/test-device` live doc shows `status: online`, `collector: pi-pm1630`, `last_dose_uSv: 979.4`.
 - Deploy: public at the IAM level (`--allow-unauthenticated`) because the bridge has no Google identity; auth is enforced by the bearer token. Max 2 instances, scale to zero.
 
-### Bridge container `gcp-bridge` — plan (2026-10-08; lab specifics pending the ONC HQ Lab docs)
+### Bridge container `gcp-bridge` — ✅ built 2026-12-10 (hub: CT on the lab Proxmox, VLAN 30, `{{GCP_BRIDGE_IP}}`; plan of 2026-10-08 below)
 
 | Item | Plan | To reconcile with lab docs |
 |---|---|---|
@@ -260,7 +270,13 @@ Project copy: `pm1630-ingest/main.py`, `requirements.txt`, `Procfile` (Flask + g
 | Health | backend treats "no batch > 3 min" as `stale` → monitoring-center alarm; bridge logs one line per batch | — |
 | Ownership | homelab provisions the LXC, IP, firewall and MQTT user; this project owns everything inside `/opt/pm1630-bridge` and the unit | — |
 
-### P3 — bridge service code (written 2026-10-08, not yet deployed — waiting for the LXC + MQTT user)
+### P3 — bridge service (✅ deployed 2026-12-10)
+
+- **Deployed 2026-12-10** on `gcp-bridge`: code fetched from this repo at commit `1d93887` with SHA-256 checks, venv (paho-mqtt 2.2.0), unit enabled. `bridge.env` (root, 600): MQTT password generated inside the CT (the broker got only its hash), device token piped from Secret Manager → SSH → file; neither was displayed. `DEVICE_ID=pm1630-{{PM1630_SERIAL}}`, `INGEST_URL={{PM1630_INGEST_URL_ALT}}`.
+- MQTT user `gcp-bridge` verified from the CT: connect Success, telemetry + retained `online` received, publish refused (`Not authorized`).
+- First batch 2026-12-10 19:07:57 CR: `batch sent n=59 inc=0.001979 uSv queue=0`; one batch per minute since.
+
+Original design notes (2026-10-08):
 
 Project copy: `pm1630-bridge/pm1630_bridge.py`, `requirements.txt`, `pm1630-bridge.service`.
 
@@ -317,9 +333,9 @@ Dose increment per minute uses the device's cumulative counter delta (60 s windo
 |---|---|---|
 | P0 | Verify GCP state read-only (`gcloud`): project, region, enabled APIs, Firestore mode, existing Cloud Run / Pub/Sub | this project |
 | P1 | Cloud Run `pm1630-ingest` + Firestore schema + device token in Secret Manager; tested with `curl` | this project |
-| P2 | Proxmox LXC + read-only MQTT user `gcp-bridge` | **homelab** |
-| P3 | `gcp-bridge` service (Python, systemd): subscribe, 60 s batches (raw + summary), local buffer/replay, immediate alarm/offline events | this project |
-| P4 | Pub/Sub topic + BigQuery subscription (history) | this project |
+| P2 | Proxmox LXC + read-only MQTT user `gcp-bridge` — ✅ 2026-12-10 | **homelab** |
+| P3 | `gcp-bridge` service (Python, systemd): subscribe, 60 s batches (raw + summary), local buffer/replay, immediate alarm/offline events — ✅ live 2026-12-10 | this project |
+| P4 | Pub/Sub topic + BigQuery subscription (history) — ✅ flowing since 2026-12-11 (subscriptions recreated, never expire) | this project |
 | P5 | Private dashboard (Firebase Hosting + Auth, realtime) | this project |
 | P6 | `pm1630-public` endpoint (cached) + public page | this project |
 | P7 (later) | Meraki AP observations of the PM1630, with the two-level off switch | this project |
@@ -551,5 +567,9 @@ Sources: [MR MQTT Data Streaming](https://documentation.meraki.com/Wireless/Oper
 20. **Handoff-doc corrections to pass back to ONC HQ Lab** — PM1630 is `Trusted: yes` / `Paired: no` (not paired); Pi reachable as `pi-pm1630.local` / `{{PI_PM1630_IP}}`, `pi-pm1630.lab.local` unconfirmed; collector now retains telemetry and has a stall watchdog (2026-09-26).
 21. **Root cause of the Sep 24 BLE drop** — unknown; the watchdog makes it recoverable, but watch the journal for repeat `BLE disconnected` / connect-timeout patterns.
 22. **Power-loss resilience (homelab-owned, optional)** — repeated site outages risk SD-card corruption (already happened once in Sep). Options if it becomes a problem: small UPS / pass-through power bank, read-only root (overlay FS), spare pre-flashed card. Persistent journal (capped) would also preserve evidence across reboots. Not pursued as of 2026-10-07 by user's choice.
-23. **Real-time dashboard (GCP)** — added 2026-10-08, prioritised before items 11/14/15. Phases P0–P6 in the Real-Time Dashboard section. Not started.
-24. **Homelab request: Proxmox LXC for `gcp-bridge` + read-only MQTT user `gcp-bridge`** (read on `homelab/telemetry/pm1630/#`, `homelab/status/pm1630`, `homelab/telemetry/ble/meraki` and `/#`) — homelab-owned, needed for dashboard phase P3.
+23. **Real-time dashboard (GCP)** — added 2026-10-08, prioritised before items 11/14/15. Phases P0–P6 in the Real-Time Dashboard section. **P0–P4 done (2026-12-11); next P5** (Firebase Hosting + Auth not enabled yet).
+24. ~~**Homelab request: Proxmox LXC for `gcp-bridge` + read-only MQTT user `gcp-bridge`**~~ — **closed 2026-12-10:** CT built, MQTT user live (PM1630 topics only; the Meraki topic waits for P7). Original request: (read on `homelab/telemetry/pm1630/#`, `homelab/status/pm1630`, `homelab/telemetry/ble/meraki` and `/#`) — homelab-owned, needed for dashboard phase P3.
+25. **Collector heartbeat for PRTG** (added 2026-12-10) — the hub's `IoT push: pi-pm1630 heartbeat` sensor (HTTP IoT Push Data Advanced, down after 15 min without a push) has no sender. Add a small periodic POST from the collector, sent only while readings are flowing, so a "device not found" loop like Dec 3–10 alarms within minutes.
+26. **Backend "no data" alarm** — the bridge now emits `collector_offline` after 180 s without readings; confirm the ingest turns it into a monitoring-center alarm and test it once (e.g. stop the collector for 4 min).
+27. **Lost BigQuery window 2026-12-10 19:06 → 12-11 ~18:50 CR** — optional backfill from the Firestore minute summaries (30-day TTL) into `raw_batches`/a summary table; raw ~1 Hz readings for that window are gone. Decide before ~2027-01-09.
+28. **Delete the Oct 8 `test-device` row** from `raw_batches` (DML) — still pending.
