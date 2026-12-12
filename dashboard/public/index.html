@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>PM1630 monitor — private (POC)</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="viz-root">
+    <div class="banner" role="note">
+      <strong>Proof of concept — not calibrated, not for safety decisions.</strong>
+      Decoded from a reverse-engineered BLE protocol; supplementary to the legal dosimeter of record.
+    </div>
+
+    <header class="top">
+      <div>
+        <h1>PM1630 monitor</h1>
+        <p class="sub" id="sub">Private dashboard · live from Firestore</p>
+      </div>
+      <div class="who">
+        <span id="user"></span>
+        <button id="signin" class="btn">Sign in with Google</button>
+        <button id="signout" class="btn ghost" hidden>Sign out</button>
+      </div>
+    </header>
+
+    <p id="msg" class="msg" hidden></p>
+
+    <main id="app" hidden>
+      <div class="controls">
+        <label>Device <select id="device"></select></label>
+        <div class="seg" role="group" aria-label="Time range">
+          <button data-h="1">1 h</button>
+          <button data-h="3" class="on">3 h</button>
+          <button data-h="12">12 h</button>
+          <button data-h="24">24 h</button>
+        </div>
+        <button id="tableToggle" class="btn ghost">Show table</button>
+      </div>
+
+      <section class="tiles" aria-label="Current state">
+        <div class="tile"><div class="k">Collector</div><div class="v" id="t-status">—</div><div class="s" id="t-seen"></div></div>
+        <div class="tile"><div class="k">Dose rate (last reading)</div><div class="v"><span id="t-rate">—</span> <small>µSv/h</small></div><div class="s" id="t-rate1m"></div></div>
+        <div class="tile"><div class="k">Cumulative dose (device counter)</div><div class="v"><span id="t-dose">—</span> <small>µSv</small></div><div class="s" id="t-inc"></div></div>
+        <div class="tile"><div class="k">Device</div><div class="v" id="t-batt">—</div><div class="s" id="t-alarm"></div></div>
+      </section>
+
+      <section class="card">
+        <h2>Dose rate per minute</h2>
+        <p class="note">Line: minute mean · band: minute min–max · µSv/h</p>
+        <div class="chart" id="rateChart"></div>
+      </section>
+
+      <section class="card">
+        <h2>Dose accumulated per hour</h2>
+        <p class="note">Sum of per-minute increments of the device's cumulative counter · µSv (coarse at background levels)</p>
+        <div class="chart" id="incChart"></div>
+      </section>
+
+      <section class="card" id="tableCard" hidden>
+        <h2>Minute data (table view)</h2>
+        <div class="tablewrap"><table id="minTable"><thead><tr><th>Time</th><th>Mean µSv/h</th><th>Min</th><th>Max</th><th>Increment µSv</th><th>Readings</th><th>Battery %</th></tr></thead><tbody></tbody></table></div>
+      </section>
+
+      <section class="card">
+        <h2>Alarms (latest 20)</h2>
+        <p class="note">No radiation thresholds are configured yet — only collector offline/online events appear until the RSO sets them.</p>
+        <div class="tablewrap"><table id="alarmTable"><thead><tr><th>Time</th><th>Type</th><th>Value</th><th>Threshold</th><th>Source</th><th>Ack</th></tr></thead><tbody></tbody></table></div>
+      </section>
+    </main>
+
+    <div id="tip" class="tip" hidden></div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
