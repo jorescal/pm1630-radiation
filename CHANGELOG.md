@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-11 [hub] `claude/project-instructions.md`: coordination protocol (read the hub's docs/coordination/ change log, dependency register and claims; check before changing anything shared; send change rows back as a hub interface change).
 - 2026-12-10 [hub] `claude/project-instructions.md`: added the shared lab-facts rule (the project also syncs the hub's `docs/network/lab-facts.md`).
 - 2026-10-14 [hub] Lab firewall rebuilt: the Site A inter-VLAN policy now lives in the MX Outbound table. For this section: the lab Servers VLAN (broker, `pi-pm1630`, planned `gcp-bridge`) can reach only the lab DNS/AD server among other lab VLANs, plus the Internet (HTTPS to Cloud Run unchanged). Broker traffic is same-VLAN and unaffected. No action needed here.
 - 2026-10-10 [import] Imported all 16 knowledge files and the instructions from the Claude
