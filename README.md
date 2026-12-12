@@ -15,18 +15,23 @@ planned.
 ## Architecture (live since December 2026)
 
 ```
-PM1630 ──BLE GATT──▶ Raspberry Pi Zero W ──MQTT──▶ Mosquitto broker (lab VM)
- (dosimeter)          collector (systemd)              │ read-only user
-                      │ PRTG heartbeat                 ▼
-                      ▼                       gcp-bridge (Proxmox LXC): 60 s batches,
-                 PRTG (lab monitoring)        SQLite buffer, offline/stall events
-                                                       │ HTTPS + bearer token (outbound only)
-                                                       ▼
-                                   Cloud Run pm1630-ingest ──▶ Firestore (live state, minute summaries, alarms)
-                                                           └─▶ Pub/Sub ──▶ BigQuery (full ~1 Hz history)
-                                                                      │
-             Private dashboard (Firebase Hosting + Google sign-in, read-only Firestore rules) ◀┘
-             Public page (Firebase Hosting → Cloud Run pm1630-public, aggregated, cached 60 s)
+PM1630 dosimeter
+   │ BLE GATT, ~1 reading/s
+   ▼
+Raspberry Pi Zero W ── collector (systemd) ──▶ PRTG heartbeat (lab monitoring)
+   │ MQTT (retained telemetry + last-will status)
+   ▼
+Mosquitto broker (lab VM)
+   │ read-only MQTT user
+   ▼
+gcp-bridge (Proxmox LXC) ── 60 s batches, SQLite buffer, offline/stall events
+   │ HTTPS + bearer token, outbound only
+   ▼
+Cloud Run pm1630-ingest
+   ├──▶ Firestore: live state, minute summaries, alarms
+   │       ├──▶ private dashboard (Firebase Hosting + Google sign-in, read-only rules)
+   │       └──▶ Cloud Run pm1630-public ──▶ public page (aggregated, cached 60 s)
+   └──▶ Pub/Sub ──▶ BigQuery: full ~1 Hz history
 ```
 
 Highlights:
