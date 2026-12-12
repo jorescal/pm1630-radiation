@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PM1630 radiation monitor — public view (proof of concept)</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="viz-root">
+    <div class="banner" role="note">
+      <strong>Proof of concept — device decode reverse-engineered, not calibrated; not for safety decisions.</strong>
+    </div>
+    <div class="wrap">
+      <header class="top">
+        <div>
+          <h1 id="label">PM1630 radiation monitor</h1>
+          <p class="sub" id="sub">Public view · ambient dose rate from a fixed test unit · updates every minute</p>
+        </div>
+      </header>
+      <p id="msg" class="msg" hidden></p>
+      <main id="app" hidden>
+        <section class="tiles" aria-label="Current state">
+          <div class="tile"><div class="k">Sensor feed</div><div class="v" id="t-status">—</div><div class="s" id="t-age"></div></div>
+          <div class="tile"><div class="k">Dose rate now (1-min mean)</div><div class="v"><span id="t-rate">—</span> <small>µSv/h</small></div><div class="s">ambient, at the sensor</div></div>
+          <div class="tile"><div class="k">Dose recorded today</div><div class="v"><span id="t-today">—</span> <small>µSv</small></div><div class="s" id="t-todaynote"></div></div>
+        </section>
+        <section class="card">
+          <h2>Dose rate, last 24 hours</h2>
+          <p class="note">15-minute averages · µSv/h · gaps mean no data reached the server</p>
+          <div class="chart" id="chart"></div>
+        </section>
+        <section class="card">
+          <h2>About this page</h2>
+          <p class="note" style="font-size:13px;line-height:1.5">A Polimaster PM1630 dosimeter sits in a fixed spot and reports over Bluetooth to a small lab computer, which forwards one summary per minute to the cloud. This page shows aggregated values only and is cached for one minute. The readings come from a reverse-engineered protocol, spot-checked against the device display — they are not calibrated measurements and must not be used for any safety decision.</p>
+        </section>
+      </main>
+      <p class="foot" id="gen"></p>
+    </div>
+    <div id="tip" class="tip" hidden></div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

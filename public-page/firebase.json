@@ -1,0 +1,21 @@
+{
+  "hosting": {
+    "site": "pm1630-public",
+    "public": "public",
+    "ignore": ["firebase.json", "**/.*"],
+    "rewrites": [
+      { "source": "/api/**", "run": { "serviceId": "pm1630-public", "region": "us-central1" } }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Frame-Options", "value": "DENY" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "no-referrer" }
+        ]
+      },
+      { "source": "**/*.@(html|js|css)", "headers": [ { "key": "Cache-Control", "value": "public, max-age=300" } ] }
+    ]
+  }
+}
