@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-11 [hub] `docs/pm1630-radiation-sensor.md` status banner: current-state line (P0–P6 done, both web front ends, PRTG heartbeat, next = open items 29–32) and the stale "PRTG itself not built yet" corrected.
 - 2026-12-11 [section] `README.md` refreshed: live public demo link (https://pm1630-public.web.app) at the top, architecture diagram and highlights, folder table updated (bridge live, `dashboard/`, `public-api/`, `public-page/`).
 - 2026-12-11 [section] `claude/project-instructions.md` full update: P6 public page live, alerting gaps closed (PRTG heartbeat, offline alarm tested), roadmap P0–P6 complete, next = open items 27–32.
 - 2026-12-11 [section] **P6 public page live** — `https://pm1630-public.web.app`: Cloud Run `pm1630-public` (aggregated, cached 60 s, read-only SA conditioned to `pm1630`), Hosting site `pm1630-public`, `config/public` off switch ON. Verified: no identifying data in the public JSON. New `public-api/`, `public-page/`. **Shared GCP change** recorded in the hub.
