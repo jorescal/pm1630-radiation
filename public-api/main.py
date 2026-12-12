@@ -14,6 +14,15 @@ Cost guard: the last 25 h of minute summaries are kept in memory and only minute
 the cached ones are read on refresh (first request reads ~1,500 docs, later ones ~1-2);
 responses carry Cache-Control max-age/s-maxage 60 so the Hosting CDN absorbs viewers.
 Run with --max-instances 1 so there is one cache. Values are spot-validated, not calibrated.
+
+Long-range charts (added 2026-12-12): 30 days of 1-hour and 3 months (90 days) of 6-hour
+averages come from BigQuery pm1630.raw_batches (Firestore minutes expire after 30 days).
+One query, reading only the per-batch summary columns (never the nested `readings` array),
+partition-pruned on batch_ts, duplicate batches collapsed, refreshed at most every
+LONG_REFRESH_S (15 min) and only while someone requests the page; maximum_bytes_billed caps
+a runaway scan. Needs SA pm1630-public: roles/bigquery.dataViewer on dataset pm1630 only +
+roles/bigquery.jobUser on the project. If BigQuery fails, the last good long series is kept
+and the 24 h view is unaffected.
 """
 import logging
 import os
@@ -23,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from flask import Flask, jsonify
-from google.cloud import firestore
+from google.cloud import bigquery, firestore
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("pm1630-public")
@@ -36,11 +45,77 @@ STALE_S = int(os.environ.get("STALE_S", "180"))
 REFRESH_S = int(os.environ.get("REFRESH_S", "60"))
 BUCKET_MIN = 15
 WINDOW_H = 24
+BQ_TABLE = os.environ.get("BQ_TABLE", f"{PROJECT}.pm1630.raw_batches")
+LONG_REFRESH_S = int(os.environ.get("LONG_REFRESH_S", "900"))
+BQ_MAX_BYTES = int(os.environ.get("BQ_MAX_BYTES", str(500 * 1024 * 1024)))
+LONG_SERIES = {  # key -> (days, bucket hours)
+    "series_30d_1h": (30, 1),
+    "series_90d_6h": (90, 6),
+}
 
 app = Flask(__name__)
 fs = firestore.Client(project=PROJECT, database=FS_DB)
 _lock = threading.Lock()
-_cache = {"minutes": {}, "last_ts": None, "body": None, "at": 0.0}
+bq = bigquery.Client(project=PROJECT)
+_cache = {"minutes": {}, "last_ts": None, "body": None, "at": 0.0,
+          "long": None, "long_at": 0.0}
+
+# Buckets are aligned to local time (America/Costa_Rica has no DST, so 6 h buckets are
+# 00-06, 06-12, 12-18, 18-24 local every day). Duplicate Pub/Sub deliveries of the same batch
+# are collapsed by (batch_ts) before averaging.
+_LONG_SQL = f"""
+WITH b AS (
+  SELECT batch_ts,
+         ANY_VALUE(rate_mean_uSvh) AS rate_mean, ANY_VALUE(rate_max_uSvh) AS rate_max,
+         ANY_VALUE(dose_increment_uSv) AS dose
+  FROM `{BQ_TABLE}`
+  WHERE device_id = @device AND batch_ts >= @since AND rate_mean_uSvh IS NOT NULL
+  GROUP BY batch_ts
+),
+k AS (
+  SELECT *, TIMESTAMP_TRUNC(batch_ts, DAY, @tz) AS day_start,
+         EXTRACT(HOUR FROM batch_ts AT TIME ZONE @tz) AS h
+  FROM b
+)
+SELECT 'series_30d_1h' AS series, TIMESTAMP_TRUNC(batch_ts, HOUR, @tz) AS t,
+       AVG(rate_mean) AS rate_mean, MAX(rate_max) AS rate_max, SUM(dose) AS dose, COUNT(*) AS minutes
+FROM k WHERE batch_ts >= @since30 GROUP BY t
+UNION ALL
+SELECT 'series_90d_6h', TIMESTAMP_ADD(day_start, INTERVAL DIV(h, 6) * 6 HOUR) AS t,
+       AVG(rate_mean), MAX(rate_max), SUM(dose), COUNT(*)
+FROM k GROUP BY t
+ORDER BY series, t
+"""
+
+
+def _refresh_long(now):
+    """Re-run the BigQuery long-range query if the cached result is older than LONG_REFRESH_S."""
+    if _cache["long"] is not None and time.monotonic() - _cache["long_at"] < LONG_REFRESH_S:
+        return
+    since90 = now - timedelta(days=LONG_SERIES["series_90d_6h"][0])
+    since30 = now - timedelta(days=LONG_SERIES["series_30d_1h"][0])
+    cfg = bigquery.QueryJobConfig(
+        query_parameters=[
+            bigquery.ScalarQueryParameter("device", "STRING", DEVICE_ID),
+            bigquery.ScalarQueryParameter("since", "TIMESTAMP", since90),
+            bigquery.ScalarQueryParameter("since30", "TIMESTAMP", since30),
+            bigquery.ScalarQueryParameter("tz", "STRING", str(LOCAL_TZ)),
+        ],
+        maximum_bytes_billed=BQ_MAX_BYTES, use_query_cache=True)
+    try:
+        job = bq.query(_LONG_SQL, job_config=cfg)
+        out = {k: [] for k in LONG_SERIES}
+        for r in job.result(timeout=60):
+            out[r["series"]].append({
+                "t": r["t"].isoformat(), "rate_mean_uSvh": round(r["rate_mean"], 4),
+                "rate_max_uSvh": round(r["rate_max"] or 0.0, 4),
+                "dose_uSv": round(r["dose"] or 0.0, 5), "minutes": r["minutes"]})
+        _cache["long"], _cache["long_at"] = out, time.monotonic()
+        log.info("long series refreshed: %s, %s bytes billed",
+                 {k: len(v) for k, v in out.items()}, job.total_bytes_billed)
+    except Exception:
+        log.exception("long series query failed; keeping previous result")
+        _cache["long_at"] = time.monotonic() - LONG_REFRESH_S + 120   # retry in ~2 min
 
 
 def _refresh_minutes(now):
@@ -87,6 +162,8 @@ def _build(now):
 
     local_midnight = now.astimezone(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     today = [m for m in _cache["minutes"].values() if m["ts"] >= local_midnight]
+    _refresh_long(now)
+    long = _cache["long"] or {}
     log.info("built: %d new minute docs read, %d buckets, status=%s", read, len(series), status)
     return {
         "enabled": True,
@@ -97,6 +174,9 @@ def _build(now):
         "dose_today_uSv": round(sum(m.get("dose_increment_uSv") or 0.0 for m in today), 4),
         "today_minutes": len(today),
         "series_15min": series,
+        # null = not available right now (BigQuery error before the first good result)
+        "series_30d_1h": long.get("series_30d_1h"),
+        "series_90d_6h": long.get("series_90d_6h"),
         "generated_at": now.isoformat(),
         "notice": "Proof of concept - device decode reverse-engineered, not calibrated; not for safety decisions.",
     }

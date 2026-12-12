@@ -28,11 +28,21 @@
         <section class="card">
           <h2>Dose rate, last 24 hours</h2>
           <p class="note">15-minute averages · µSv/h · gaps mean no data reached the server</p>
-          <div class="chart" id="chart"></div>
+          <div class="chart" id="chart-24h"></div>
+        </section>
+        <section class="card">
+          <h2>Dose rate, last 30 days</h2>
+          <p class="note">1-hour averages · µSv/h · gaps mean no data reached the server · <span id="cov-30d"></span></p>
+          <div class="chart" id="chart-30d"></div>
+        </section>
+        <section class="card">
+          <h2>Dose rate, last 3 months</h2>
+          <p class="note">6-hour averages · µSv/h · gaps mean no data reached the server · <span id="cov-90d"></span></p>
+          <div class="chart" id="chart-90d"></div>
         </section>
         <section class="card">
           <h2>About this page</h2>
-          <p class="note" style="font-size:13px;line-height:1.5">A Polimaster PM1630 dosimeter sits in a fixed spot and reports over Bluetooth to a small lab computer, which forwards one summary per minute to the cloud. This page shows aggregated values only and is cached for one minute. The readings come from a reverse-engineered protocol, spot-checked against the device display — they are not calibrated measurements and must not be used for any safety decision.</p>
+          <p class="note" style="font-size:13px;line-height:1.5">A Polimaster PM1630 dosimeter sits in a fixed spot and reports over Bluetooth to a small lab computer, which forwards one summary per minute to the cloud. This page shows aggregated values only and is cached for one minute; the 30-day and 3-month charts are refreshed every 15 minutes from the long-term history. The readings come from a reverse-engineered protocol, spot-checked against the device display — they are not calibrated measurements and must not be used for any safety decision.</p>
         </section>
       </main>
       <p class="foot" id="gen"></p>

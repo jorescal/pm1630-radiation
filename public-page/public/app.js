@@ -5,6 +5,21 @@ let data = null;
 
 const num = (v, dp) => (v === null || v === undefined ? "—" : Number(v).toFixed(dp));
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (d) => d.toLocaleDateString([], { month: "short", day: "numeric" });
+const fmtDayTime = (d) => `${fmtDay(d)} ${fmtTime(d)}`;
+const H = 3600e3, D = 24 * H;
+// One entry per chart. bucket = averaging interval; labelStep = [desktop, phone] tick spacing.
+const CHARTS = [
+  { key: "series_15min", box: "chart-24h", span: D, bucket: 15 * 60e3, labelStep: [4 * H, 8 * H], label: fmtTime, tipTime: fmtTime, name: "last 24 hours", per: 15 },
+  { key: "series_30d_1h", box: "chart-30d", cov: "cov-30d", span: 30 * D, bucket: H, labelStep: [5 * D, 10 * D], label: fmtDay, tipTime: fmtDayTime, name: "last 30 days", per: 60 },
+  { key: "series_90d_6h", box: "chart-90d", cov: "cov-90d", span: 90 * D, bucket: 6 * H, labelStep: [14 * D, 30 * D], label: fmtDay, tipTime: fmtDayTime, name: "last 3 months", per: 360 },
+];
+function coverage(pts, c) {
+  if (!pts) return "history not available right now";
+  if (!pts.length) return "no data yet";
+  const first = new Date(pts[0].t);
+  return Date.now() - first.getTime() < c.span - 2 * c.bucket ? `data available since ${fmtDay(first)}` : "";
+}
 function age(s) {
   if (s === null || s === undefined) return "no reading yet";
   if (s < 90) return `last reading ${s} s ago`;
@@ -40,7 +55,11 @@ function render() {
   $("t-today").textContent = num(d.dose_today_uSv, 3);
   $("t-todaynote").textContent = `since local midnight · ${d.today_minutes} minutes of data`;
   $("gen").textContent = `Generated ${new Date(d.generated_at).toLocaleString()} · aggregated and cached for 1 minute.`;
-  chart(d.series_15min || []);
+  for (const c of CHARTS) {
+    const pts = d[c.key];
+    chart($(c.box), pts === undefined || pts === null ? null : pts, c);
+    if (c.cov) $(c.cov).textContent = coverage(pts, c);
+  }
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -48,28 +67,34 @@ const css = (v) => getComputedStyle(document.querySelector(".viz-root")).getProp
 function el(n, a, p) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
 function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
 
-function chart(pts) {
-  const box = $("chart"); box.innerHTML = "";
-  if (!pts.length) { box.innerHTML = '<div class="empty">No data in the last 24 hours.</div>'; return; }
+function chart(box, pts, c) {
+  box.innerHTML = "";
+  if (pts === null) { box.innerHTML = '<div class="empty">History is not available right now. This page retries every minute.</div>'; return; }
+  if (!pts.length) { box.innerHTML = `<div class="empty">No data in the ${c.name}.</div>`; return; }
   const P = pts.map((p) => ({ ...p, t: new Date(p.t).getTime() }));
   const W = box.clientWidth, H = box.clientHeight, m = { l: 48, r: 12, t: 10, b: 26 };
-  const t1 = Date.now(), t0 = t1 - 24 * 3600e3;
+  const t1 = Date.now(), t0 = t1 - c.span;
   const yMax = niceMax(Math.max(...P.map((p) => p.rate_mean_uSvh)) * 1.2);
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
   const y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Dose rate, 15-minute averages, last 24 hours" }, box);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Dose rate, ${c.name}` }, box);
   const lead = Math.round((yMax / Math.pow(10, Math.floor(Math.log10(yMax)))) * 10) / 10, n = lead === 2 || lead === 2.5 ? 4 : 5;
   for (let i = 0; i <= n; i++) {
     const v = (yMax * i) / n;
     el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: i ? css("--grid") : css("--axis") }, svg);
     el("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = v.toFixed(2);
   }
-  const step = (W < 520 ? 8 : 4) * 3600e3;               // fewer time labels on phones
-  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step)
-    el("text", { x: x(t), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = fmtTime(new Date(t));
+  const step = c.labelStep[W < 520 ? 1 : 0];            // fewer time labels on phones
+  const tz = new Date().getTimezoneOffset() * 60e3;      // ticks on local midnight / local hours
+  for (let t = Math.ceil((t0 - tz) / step) * step + tz; t <= t1; t += step)
+    el("text", { x: x(t), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = c.label(new Date(t));
   let seg = [];
-  const flush = () => { if (seg.length) el("polyline", { points: seg.join(" "), fill: "none", stroke: css("--series-1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg); seg = []; };
-  P.forEach((p, i) => { if (i && p.t - P[i - 1].t > 20 * 60e3) flush(); seg.push(`${x(p.t)},${y(p.rate_mean_uSvh)}`); });
+  const flush = () => {
+    if (seg.length === 1) { const [cx, cy] = seg[0].split(","); el("circle", { cx, cy, r: 2.5, fill: css("--series-1") }, svg); }
+    else if (seg.length) el("polyline", { points: seg.join(" "), fill: "none", stroke: css("--series-1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    seg = [];
+  };
+  P.forEach((p, i) => { if (i && p.t - P[i - 1].t > 1.5 * c.bucket) flush(); seg.push(`${x(p.t)},${y(p.rate_mean_uSvh)}`); });
   flush();
   const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--axis"), visibility: "hidden" }, svg);
   const dot = el("circle", { r: 4, fill: css("--series-1"), stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, svg);
@@ -79,7 +104,7 @@ function chart(pts) {
     let best = P[0], bd = Infinity; for (const p of P) { const dd = Math.abs(x(p.t) - px); if (dd < bd) { bd = dd; best = p; } }
     cross.setAttribute("x1", x(best.t)); cross.setAttribute("x2", x(best.t)); cross.setAttribute("visibility", "visible");
     dot.setAttribute("cx", x(best.t)); dot.setAttribute("cy", y(best.rate_mean_uSvh)); dot.setAttribute("visibility", "visible");
-    tip.innerHTML = `<b>${fmtTime(new Date(best.t))}–${fmtTime(new Date(best.t + 15 * 60e3))}</b><br>average ${num(best.rate_mean_uSvh, 3)} µSv/h<br>${best.minutes} of 15 minutes present`;
+    tip.innerHTML = `<b>${c.tipTime(new Date(best.t))}–${fmtTime(new Date(best.t + c.bucket))}</b><br>average ${num(best.rate_mean_uSvh, 3)} µSv/h<br>${best.minutes} of ${c.per} minutes present`;
     tip.hidden = false; const r = tip.getBoundingClientRect();
     tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - r.width - 8)}px`; tip.style.top = `${Math.max(8, ev.clientY - r.height - 10)}px`;
   });
