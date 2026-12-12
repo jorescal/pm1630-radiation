@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-11 [section] `claude/project-instructions.md` full update: current state 2026-12-11 (bridge live, subscriptions restored, Firebase not enabled, PRTG sensors, collector incident), roadmap P2–P4 done / P5 next, never-expire subscription rule, record-in-repos-after-every-session rule, hands-on access notes.
 - 2026-12-11 [section] P4: the three Pub/Sub subscriptions (`pm1630-readings-to-bq`, `pm1630-alarms-to-bq`, `pm1630-deadletter-hold`) had expired after 31 idle days; recreated with `--expiration-period=never` and the dead-letter subscriber role; batches land in BigQuery again. ~24 h of batches (Dec 10 19:06 → Dec 11 ~18:50 CR) never reached BigQuery. `docs/pm1630-radiation-sensor.md` (P1a, build phases, open items 23–28).
 - 2026-12-10 [section] P3: `pm1630-bridge` deployed and live on `gcp-bridge` (first batch 19:07:57 CR). Incident: collector restart loop (PM1630 not found over BLE) for ≥7 days, fixed by power-cycling; documented with the alerting gap (open items 25–26). **Hub interface change:** gcp-bridge CT 205, MQTT user `gcp-bridge`, fixed IP for `pi-pm1630` — recorded in the hub (`docs/integrations/radiation-sensor.md`, `docs/coordination/`).
 - 2026-12-11 [hub] `claude/project-instructions.md`: coordination protocol (read the hub's docs/coordination/ change log, dependency register and claims; check before changing anything shared; send change rows back as a hub interface change).
