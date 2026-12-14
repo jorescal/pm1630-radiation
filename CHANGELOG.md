@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-14 [section] µSv/h ↔ µR/h switch deployed (Hosting only, from Cloud Shell) and verified live: tiles, three charts, axes and footer switch; the 2026-12-12 deploy attempt never ran (Chrome froze while typing in Cloud Shell).
 - 2026-12-12 [section] Public page: µSv/h ↔ µR/h unit switch (header) for the tiles and all three charts; display-only conversion 1 µSv = 100 µR (`R_PER_SV`), remembered per browser; footer note. Device factor still to confirm (open item 3). Hosting-only change.
 - 2026-12-12 [section] `claude/project-instructions.md` full update: public page 30-day / 3-month charts (BigQuery, SA roles, revision), current state 2026-12-12, item 27 also affects the public charts, new working rule for repo push + short Cloud Shell script runs by Claude (no reliance on chat downloads).
 - 2026-12-12 [section] **30-day / 3-month charts verified live** (17:12 CR): grants applied, Cloud Run `pm1630-public-00002-ltn`, Hosting released; 24 hourly + 4 six-hour points since BigQuery history resumed; 10 MB billed per refresh; no device id in the JSON.
