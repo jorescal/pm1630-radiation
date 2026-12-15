@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-14 [section] Bridge `374446c` deployed to CT 205 (item 32 closed); alarm acknowledge verified live (item 31 closed); `tools/bridge_deploy.sh` takes an optional local file (CT without DNS). Incident: DC1 down 20:57–23:22 CR → bridge queued 141 batches, drained after DC1 was started, nothing lost; new open item 33 (lab → GCP freshness alarm, second resolver for CT 205).
 - 2026-12-14 [section] Bridge offline/online de-duplication (open item 32): one `collector_offline` per outage — LWT offline held for a 30 s grace (`OFFLINE_GRACE_S`) or 180 s without readings, whichever first — and one `collector_online` only when readings flow again; reported state persisted in the queue DB (kv table) so bridge restarts neither repeat nor invent events. `bridge/test_pm1630_bridge.py` (6 scenarios incl. restart blip, Dec 2026 BLE loop). `tools/bridge_deploy.sh` (pinned-commit update inside CT 205).
 - 2026-12-14 [section] Dashboard: acknowledge alarms (open item 31). Firestore rules allow a listed viewer to set only `acknowledged=true`, `acknowledged_by=<own e-mail>`, `acknowledged_at=<server time>` on an unacknowledged alarm; Acknowledge button, unacknowledged count, who/when shown. `tools/dashboard_deploy.sh`.
 - 2026-12-14 [section] `tools/backfill_bq_from_firestore.sh` (open item 27): preview / `--apply` load of the Firestore minute summaries missing from `raw_batches` (source `backfill-firestore`, empty `readings`).
