@@ -1,9 +1,11 @@
-// PM1630 private dashboard (POC). Reads Firestore database `pm1630` live; read-only.
+// PM1630 private dashboard (POC). Reads Firestore database `pm1630` live. The only write is acknowledging an
+// alarm (open item 31), limited by firestore.rules to acknowledged / acknowledged_by / acknowledged_at.
 // Firebase config comes from Firebase Hosting's reserved /__/firebase/init.json (nothing project-specific in this repo).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, getDoc, onSnapshot, query, where, orderBy, limit, Timestamp }
+import { getFirestore, collection, doc, getDoc, onSnapshot, query, where, orderBy, limit, Timestamp,
+  updateDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = (id) => document.getElementById(id);
@@ -63,7 +65,7 @@ function start() {
     if (current !== state.device) selectDevice(current);
   }, (e) => msg(`Devices: ${e.code}`)));
   state.unsub.push(onSnapshot(query(collection(db, "alarms"), orderBy("ts", "desc"), limit(20)), (snap) => {
-    state.alarms = snap.docs.map((d) => d.data());
+    state.alarms = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderAlarms();
   }, (e) => msg(`Alarms: ${e.code}`)));
 }
@@ -233,7 +235,25 @@ function renderTable() {
 }
 function renderAlarms() {
   const list = state.alarms.filter((a) => !state.device || a.device_id === state.device);
-  $("alarmTable").tBodies[0].innerHTML = list.map((a) =>
-    `<tr><td>${fmtDT(toDate(a.ts))}</td><td>${esc(a.type)}</td><td>${esc(a.value)}</td><td>${esc(a.threshold)}</td><td>${esc(a.source)}</td><td>${a.acknowledged ? "yes" : "no"}</td></tr>`).join("")
-    || `<tr><td colspan="6">No alarms recorded.</td></tr>`;
+  const open = list.filter((a) => !a.acknowledged).length;
+  $("alarmCount").textContent = open ? `· ${open} unacknowledged` : "· all acknowledged";
+  $("alarmTable").tBodies[0].innerHTML = list.map((a) => {
+    const ack = a.acknowledged
+      ? `<span class="acked" title="${esc(a.acknowledged_at ? fmtDT(toDate(a.acknowledged_at)) : "")}">${esc(a.acknowledged_by || "yes")}${a.acknowledged_at ? `<br><small>${esc(fmtDT(toDate(a.acknowledged_at)))}</small>` : ""}</span>`
+      : `<button class="btn small" data-ack="${esc(a.id)}">Acknowledge</button>`;
+    return `<tr${a.acknowledged ? "" : ' class="unacked"'}><td>${fmtDT(toDate(a.ts))}</td><td>${esc(a.type)}</td><td>${esc(a.details ?? a.value)}</td><td>${esc(a.threshold)}</td><td>${esc(a.source)}</td><td>${ack}</td></tr>`;
+  }).join("") || `<tr><td colspan="6">No alarms recorded.</td></tr>`;
 }
+$("alarmTable").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-ack]");
+  if (!b) return;
+  b.disabled = true; b.textContent = "Saving…";
+  try {
+    await updateDoc(doc(db, "alarms", b.dataset.ack), {
+      acknowledged: true, acknowledged_by: auth.currentUser.email, acknowledged_at: serverTimestamp(),
+    });   // the live snapshot re-renders the row
+  } catch (e) {
+    b.disabled = false; b.textContent = "Acknowledge";
+    msg(`Acknowledge failed: ${e.code || e.message}`);
+  }
+});

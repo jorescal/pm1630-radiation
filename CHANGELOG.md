@@ -2,6 +2,9 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-14 [section] Bridge offline/online de-duplication (open item 32): one `collector_offline` per outage — LWT offline held for a 30 s grace (`OFFLINE_GRACE_S`) or 180 s without readings, whichever first — and one `collector_online` only when readings flow again; reported state persisted in the queue DB (kv table) so bridge restarts neither repeat nor invent events. `bridge/test_pm1630_bridge.py` (6 scenarios incl. restart blip, Dec 2026 BLE loop). `tools/bridge_deploy.sh` (pinned-commit update inside CT 205).
+- 2026-12-14 [section] Dashboard: acknowledge alarms (open item 31). Firestore rules allow a listed viewer to set only `acknowledged=true`, `acknowledged_by=<own e-mail>`, `acknowledged_at=<server time>` on an unacknowledged alarm; Acknowledge button, unacknowledged count, who/when shown. `tools/dashboard_deploy.sh`.
+- 2026-12-14 [section] `tools/backfill_bq_from_firestore.sh` (open item 27): preview / `--apply` load of the Firestore minute summaries missing from `raw_batches` (source `backfill-firestore`, empty `readings`).
 - 2026-12-14 [section] `claude/project-instructions.md` full update: µSv/h ↔ µR/h unit switch live (current state, roadmap, known limitations), Cloud Shell typing rule tightened (short commands only).
 - 2026-12-14 [section] µSv/h ↔ µR/h switch deployed (Hosting only, from Cloud Shell) and verified live: tiles, three charts, axes and footer switch; the 2026-12-12 deploy attempt never ran (Chrome froze while typing in Cloud Shell).
 - 2026-12-12 [section] Public page: µSv/h ↔ µR/h unit switch (header) for the tiles and all three charts; display-only conversion 1 µSv = 100 µR (`R_PER_SV`), remembered per browser; footer note. Device factor still to confirm (open item 3). Hosting-only change.

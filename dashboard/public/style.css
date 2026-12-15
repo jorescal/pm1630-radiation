@@ -73,3 +73,8 @@ th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; b
 .tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); z-index: 10; font-variant-numeric: tabular-nums; }
 .tip b { font-weight: 600; }
 @media (forced-colors: active) { .status .dot { forced-color-adjust: none; } }
+/* alarm acknowledge (open item 31) */
+.btn.small { padding: 3px 10px; font-size: 12px; }
+.btn:disabled { opacity: .6; cursor: default; }
+tr.unacked td:first-child { box-shadow: inset 3px 0 0 var(--critical); }
+.acked small, h2 .count { color: var(--text-secondary); font-weight: 400; }

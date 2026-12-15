@@ -1,7 +1,10 @@
 rules_version = '2';
 // Firestore database `pm1630` (PM1630 POC). Server code (Cloud Run pm1630-ingest) uses the Admin SDK and
-// is not affected by these rules. Browsers may only READ, and only signed-in users whose verified e-mail
+// is not affected by these rules. Browsers may READ only, and only signed-in users whose verified e-mail
 // has a document in `access/{email}` (created by the owner with an admin credential, never from a browser).
+// One narrow write exception (open item 31): a listed user may acknowledge an unacknowledged alarm, setting
+// exactly acknowledged=true, acknowledged_by=<own e-mail>, acknowledged_at=<server time>. Nothing else in the
+// alarm can change, an acknowledgement cannot be undone or re-attributed, and alarms cannot be created or deleted.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isViewer() {
@@ -17,10 +20,17 @@ service cloud.firestore {
     }
     match /alarms/{alarm} {
       allow read: if isViewer();
+      allow update: if isViewer()
+        && resource.data.acknowledged == false
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['acknowledged', 'acknowledged_by', 'acknowledged_at'])
+        && request.resource.data.acknowledged == true
+        && request.resource.data.acknowledged_by == request.auth.token.email
+        && request.resource.data.acknowledged_at == request.time;
     }
     match /access/{email} {
       allow get: if request.auth != null && request.auth.token.email == email;
     }
-    // everything else (config/thresholds, writes of any kind): server only
+    // everything else (config/thresholds, access, every other write): server only
   }
 }
