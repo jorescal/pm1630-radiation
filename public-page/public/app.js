@@ -4,8 +4,8 @@ const tip = $("tip");
 let data = null;
 
 // Display units. The device data is in µSv/h and µSv; µR is a display conversion only.
-// R_PER_SV: conversion used for the roentgen view — must match the PM1630's own setting
-// (confirmed against the device/vendor app before release; see docs, open item 3).
+// R_PER_SV: project convention since 2026-12-14 (1 R ≈ 0.01 Gy soft tissue, w_R = 1 for X/gamma →
+// 1 Sv ≈ 100 R); a rounded health-physics approximation, not a measurement (docs → Known limitations).
 const R_PER_SV = 100;
 const UNITS = {
   uSv: { rate: "µSv/h", dose: "µSv", f: 1, dpRate: 3, dpDose: 3 },
@@ -82,6 +82,53 @@ function render() {
     const pts = d[c.key];
     chart($(c.box), pts === undefined || pts === null ? null : pts, c);
     if (c.cov) $(c.cov).textContent = coverage(pts, c);
+  }
+  hourly($("chart-hourly"), d.series_15min || []);
+}
+
+// Dose accumulated per local hour over the last 24 h, summed from the 15-minute buckets.
+function hourly(box, pts) {
+  box.innerHTML = "";
+  if (!pts.length) { box.innerHTML = '<div class="empty">No data in the last 24 hours.</div>'; return; }
+  const map = new Map();
+  for (const p of pts) {
+    const h = new Date(p.t); h.setMinutes(0, 0, 0);
+    const k = h.getTime(), b = map.get(k) || { t: k, dose: 0, minutes: 0 };
+    b.dose += p.dose_uSv || 0; b.minutes += p.minutes || 0; map.set(k, b);
+  }
+  const B = [...map.values()].sort((a, b) => a.t - b.t).map((b) => ({ ...b, v: conv(b.dose) }));
+  const W = box.clientWidth, Hh = box.clientHeight, m = { l: 48, r: 12, t: 10, b: 26 };
+  const t1 = Date.now(), s0 = new Date(t1 - D); s0.setMinutes(0, 0, 0);
+  const t0 = s0.getTime(), tEnd = t1 + H;
+  const yMax = niceMax(Math.max(...B.map((b) => b.v)) * 1.15);
+  const x = (t) => m.l + ((t - t0) / (tEnd - t0)) * (W - m.l - m.r);
+  const y = (v) => Hh - m.b - (v / yMax) * (Hh - m.t - m.b);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${Hh}`, role: "img", "aria-label": `Dose per hour in ${U().dose}, last 24 hours` }, box);
+  const lead = Math.round((yMax / Math.pow(10, Math.floor(Math.log10(yMax)))) * 10) / 10, n = lead === 2 || lead === 2.5 ? 4 : 5;
+  const dp = yMax >= 20 ? 0 : yMax >= 2 ? 1 : yMax >= 0.2 ? 2 : yMax >= 0.02 ? 3 : 4;
+  for (let i = 0; i <= n; i++) {
+    const v = (yMax * i) / n;
+    el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: i ? css("--grid") : css("--axis") }, svg);
+    el("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = v.toFixed(dp);
+  }
+  const step = W < 520 ? 8 * H : 4 * H, tz = new Date().getTimezoneOffset() * 60e3;
+  for (let t = Math.ceil((t0 - tz) / step) * step + tz; t <= t1; t += step)
+    el("text", { x: x(t), y: Hh - 8, "text-anchor": "middle", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = fmtTime(new Date(t));
+  const bw = Math.max(3, x(t0 + H) - x(t0) - 2);
+  for (const b of B) {
+    if (b.t < t0) continue;
+    const x0 = x(b.t) + 1, y0 = y(b.v), h = Hh - m.b - y0, r = Math.min(3, bw / 2, h);
+    const d = h > 0
+      ? `M${x0},${Hh - m.b} V${y0 + r} Q${x0},${y0} ${x0 + r},${y0} H${x0 + bw - r} Q${x0 + bw},${y0} ${x0 + bw},${y0 + r} V${Hh - m.b} Z`
+      : `M${x0},${Hh - m.b} h${bw}`;
+    el("path", { d, fill: css("--series-1"), "fill-opacity": b.minutes >= 55 ? 1 : 0.55 }, svg);
+    const hit = el("rect", { x: x0 - 1, y: m.t, width: bw + 2, height: Hh - m.t - m.b, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (ev) => {
+      tip.innerHTML = `<b>${fmtTime(new Date(b.t))}–${fmtTime(new Date(b.t + H))}</b><br>+${num(b.v, U().dpDose + 2)} ${U().dose}<br>${b.minutes} of 60 minutes present`;
+      tip.hidden = false; const rr = tip.getBoundingClientRect();
+      tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - rr.width - 8)}px`; tip.style.top = `${Math.max(8, ev.clientY - rr.height - 10)}px`;
+    });
+    hit.addEventListener("mouseleave", () => (tip.hidden = true));
   }
 }
 
