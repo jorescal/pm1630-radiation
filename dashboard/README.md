@@ -9,12 +9,17 @@ Proof of concept: permanent "not calibrated, not for safety decisions" banner.
 - **Access:** `firestore.rules` lets a browser *read* `devices`, `devices/*/minutes` and `alarms` only
   when the signed-in account's verified e-mail has a document `access/{email}`. Those documents are
   created with an admin credential (REST + `gcloud auth print-access-token`), never from a browser.
-  All writes from browsers are denied; Cloud Run `pm1630-ingest` uses the Admin SDK and is unaffected.
+  All other writes from browsers are denied; Cloud Run `pm1630-ingest` uses the Admin SDK and is unaffected.
+- **Acknowledge (2026-12-14):** the one browser write. A listed user may set `acknowledged=true`,
+  `acknowledged_by=<own verified e-mail>`, `acknowledged_at=<server time>` on an alarm that is still
+  unacknowledged — no other field, no undo, no create/delete.
 - **Views:** collector status (online / offline / stale > 180 s), last dose rate + 1-min mean +
   uncertainty, device cumulative dose, battery, alarm state; dose rate per minute (mean line,
   min–max band, gaps not bridged) and dose accumulated per hour, 1/3/12/24 h; table view; latest alarms.
 
 ## Deploy (Cloud Shell, bash)
+
+Short form (deploy + 403 checks): `bash tools/dashboard_deploy.sh {{GCP_PROJECT_ID}}` from the section clone.
 
 ```bash
 P={{GCP_PROJECT_ID}}
