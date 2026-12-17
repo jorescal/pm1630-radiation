@@ -171,6 +171,12 @@ def _build(now):
         "status": status,
         "reading_age_s": round(age) if age is not None else None,
         "rate_now_uSvh": round(dev["rate_mean_1m_uSvh"], 4) if dev.get("rate_mean_1m_uSvh") is not None else None,
+        # device health (added 2026-12-16 at the user's request): battery % + alarm state from pm1630-ingest
+        "battery": {
+            "pct": dev.get("battery_pct"),
+            "state": dev.get("battery_state") or "unknown",
+            "low_pct": dev.get("battery_low_pct", 20), "critical_pct": dev.get("battery_critical_pct", 10),
+        } if dev.get("battery_pct") is not None else None,
         "dose_today_uSv": round(sum(m.get("dose_increment_uSv") or 0.0 for m in today), 4),
         "today_minutes": len(today),
         "series_15min": series,

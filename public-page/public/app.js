@@ -73,6 +73,12 @@ function render() {
   $("label").textContent = d.label || "PM1630 radiation monitor";
   const st = { online: ["Online", "var(--good)"], stale: ["No recent data", "var(--warning)"], offline: ["Offline", "var(--critical)"] }[d.status] || ["Unknown", "var(--warning)"];
   $("t-status").innerHTML = `<span class="status"><span class="dot" style="background:${st[1]}"></span>${st[0]}</span>`;
+  const b = d.battery;
+  if (b && b.pct != null) {
+    const bs = { ok: ["OK", "var(--good)"], low: ["LOW", "var(--warning)"], critical: ["CRITICAL", "var(--critical)"] }[b.state] || ["—", "var(--text-secondary)"];
+    $("t-batt").innerHTML = `<span class="status"><span class="dot" style="background:${bs[1]}"></span>${bs[0]} · ${Math.round(b.pct)} %</span>`;
+    $("t-battnote").textContent = `alarm: low ≤ ${b.low_pct} %, critical ≤ ${b.critical_pct} %` + (d.status !== "online" ? " · last known value" : "");
+  } else { $("t-batt").textContent = "—"; $("t-battnote").textContent = "no battery data"; }
   $("t-age").textContent = age(d.reading_age_s);
   $("t-rate").textContent = num(conv(d.rate_now_uSvh), U().dpRate);
   $("t-today").textContent = num(conv(d.dose_today_uSv), U().dpDose);

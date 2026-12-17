@@ -6,6 +6,9 @@ phones later), then:
   - publishes the full batch to Pub/Sub `pm1630-readings` -> BigQuery pm1630.raw_batches
   - updates Firestore (database `pm1630`): devices/{id} live state + minutes/{yyyyMMddHHmm}
   - evaluates thresholds from Firestore config/thresholds (none configured = no radiation alarms)
+  - evaluates the device battery: LOW <= 20 %, CRITICAL <= 10 % (user-chosen 2026-12-16, no vendor-documented
+    level found; overridable per device in config/thresholds as battery_low_pct / battery_critical_pct);
+    one battery_low / battery_critical alarm per downward crossing, recovery needs a 5-point margin
   - writes alarms to Firestore alarms/{id} and publishes them to `pm1630-alarms`
 
 Auth: per-collector bearer token from Secret Manager (env TOKEN_<COLLECTOR>), each collector
@@ -46,6 +49,24 @@ TOPIC_R = publisher.topic_path(PROJECT, TOPIC_READINGS)
 TOPIC_A = publisher.topic_path(PROJECT, TOPIC_ALARMS)
 
 _threshold_cache = {"at": 0.0, "doc": {}}
+
+BATTERY_LOW_PCT = float(os.environ.get("BATTERY_LOW_PCT", "20"))
+BATTERY_CRITICAL_PCT = float(os.environ.get("BATTERY_CRITICAL_PCT", "10"))
+BATTERY_HYSTERESIS = float(os.environ.get("BATTERY_HYSTERESIS", "5"))
+_BATT_ORDER = {"ok": 0, "low": 1, "critical": 2}
+
+
+def battery_state(pct, prev, low, crit, hyst=BATTERY_HYSTERESIS):
+    """ok / low / critical. Worse states apply at once; a better state needs pct above its threshold + hyst.
+    pct <= 0 or missing = unknown (phones may not report battery) -> keep the previous state."""
+    prev = prev if prev in _BATT_ORDER else "ok"
+    if pct is None or pct <= 0:
+        return prev
+    raw = "critical" if pct <= crit else "low" if pct <= low else "ok"
+    if _BATT_ORDER[raw] >= _BATT_ORDER[prev]:
+        return raw
+    eased = "critical" if pct <= crit + hyst else "low" if pct <= low + hyst else "ok"
+    return eased if _BATT_ORDER[eased] < _BATT_ORDER[prev] else prev
 
 
 def authenticate():
@@ -176,8 +197,23 @@ def batch():
         elif summary["rate_max_uSvh"] <= float(th) and alarm_state == "rate_high":
             raise_alarm(device, collector, "rate_cleared", last["ts"], summary["rate_max_uSvh"], float(th))
             alarm_state = "normal"
+    batt_prev = prev.get("battery_state", "ok")
+    batt_state, batt_update = batt_prev, {}
     if is_newest:
-        dev_ref.set({
+        th_all = thresholds_for(device)
+        b_low = float(th_all.get("battery_low_pct", BATTERY_LOW_PCT))
+        b_crit = float(th_all.get("battery_critical_pct", BATTERY_CRITICAL_PCT))
+        batt_state = battery_state(last["battery_pct"], batt_prev, b_low, b_crit)
+        if _BATT_ORDER[batt_state] > _BATT_ORDER.get(batt_prev, 0):
+            thr = b_crit if batt_state == "critical" else b_low
+            b_alarm = raise_alarm(device, collector, f"battery_{batt_state}", last["ts"], last["battery_pct"], thr,
+                                  details=f"device battery {last['battery_pct']} % <= {thr:g} %")
+            alarm_id = alarm_id or b_alarm
+        batt_update = {"battery_state": batt_state, "battery_low_pct": b_low, "battery_critical_pct": b_crit}
+        if batt_state != batt_prev or "battery_state" not in prev:
+            batt_update["battery_state_ts"] = last["ts"]
+    if is_newest:
+        dev_ref.set({**batt_update,
             "last_seen": now, "last_reading_ts": last["ts"], "last_dose_uSv": last["dose_uSv"],
             "last_rate_uSvh": last["dose_rate_uSvh"], "rate_mean_1m_uSvh": summary["rate_mean_uSvh"],
             "battery_pct": last["battery_pct"], "dr_statistics_pct": last["dr_statistics_pct"],
