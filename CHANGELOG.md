@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-17 [section] Item 29 closed: weekly charging routine (user decision), battery alarms as safety net; permanent BLE connection kept.
 - 2026-12-17 [section] Item 28 closed: `tools/cleanup_test_device.sh` removed the 2026-10-08 test data (2 `raw_batches` rows, Firestore `devices/test-device`).
 - 2026-12-17 [section] Item 33 closed: PRTG sensor "PM1630 data freshness (lab to GCP)" #15305 (public API `reading_age_s`, Warning > 300 s / Down > 600 s) and fallback DNS 1.1.1.1 on gcp-bridge CT 205 (**hub interface change**). Item 32 live test passed (collector stopped 4 min → one offline, one online).
 - 2026-12-16 [section] Docs: DC1 outage cause recorded (expired Windows evaluation licence, from the hub); open item 29 no longer asks for the battery alarm (done); instructions roadmap updated.
