@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-16 [section] Docs: DC1 outage cause recorded (expired Windows evaluation licence, from the hub); open item 29 no longer asks for the battery alarm (done); instructions roadmap updated.
 - 2026-12-16 [section] Battery alarm state: `pm1630-ingest` raises `battery_low` (≤ 20 %) / `battery_critical` (≤ 10 %) once per crossing (5-point recovery margin), `pm1630-public` returns `battery {pct, state}`, public page "Device battery" tile. `tools/battery_alarm_deploy.sh`. Verified live (77 %, OK).
 - 2026-12-14 [section] `claude/project-instructions.md` full update: backfill (27), acknowledge (31), bridge de-dup + DC1 outage (32/33), hourly public chart, µR convention, battery forecast, roadmap "Now", browser/Cloud Shell working method (paste events, nohup + logs, which browser for Proxmox and Google popups).
 - 2026-12-14 [section] Public page: "Dose accumulated per hour, last 24 hours" bar chart (from `series_15min` dose, local hours, partial hours lighter, µSv/µR switch); `R_PER_SV` comment now states the adopted convention. Hosting-only deploy, verified live.
