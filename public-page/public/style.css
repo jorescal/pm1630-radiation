@@ -89,3 +89,5 @@ th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; b
 .limits-sum b.ok { color: var(--good); } .limits-sum b.warn { color: var(--warning); } .limits-sum b.alarm { color: var(--critical); }
 .gauge { height: 92px; }
 .gauge svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.anomaly-line { margin: 2px 0 4px; padding: 6px 10px; border-left: 3px solid var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); font-size: 13px; }
+.anomaly-line b { color: var(--warning); }

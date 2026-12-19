@@ -95,7 +95,9 @@ function render() {
   $("gen").textContent = `Generated ${new Date(d.generated_at).toLocaleString()} · aggregated and cached for 1 minute.`;
   for (const c of CHARTS) {
     const pts = d[c.key];
-    chart($(c.box), pts === undefined || pts === null ? null : pts, c);
+    chart($(c.box), pts === undefined || pts === null ? null : pts, c, {
+      warn: d.radiation?.warn_uSvh, alarm: d.radiation?.alarm_uSvh,
+      spans: c.key === "series_15min" ? d.anomaly?.spans_24h || [] : [], points: c.key === "series_15min" ? d.anomaly?.points_24h || [] : [] });
     if (c.cov) $(c.cov).textContent = coverage(pts, c);
   }
   hourly($("chart-hourly"), d.series_15min || []);
@@ -152,7 +154,7 @@ const css = (v) => getComputedStyle(document.querySelector(".viz-root")).getProp
 function el(n, a, p) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
 function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
 
-function chart(box, pts, c) {
+function chart(box, pts, c, extra = {}) {
   box.innerHTML = "";
   if (pts === null) { box.innerHTML = '<div class="empty">History is not available right now. This page retries every minute.</div>'; return; }
   if (!pts.length) { box.innerHTML = `<div class="empty">No data in the ${c.name}.</div>`; return; }
@@ -173,6 +175,26 @@ function chart(box, pts, c) {
   const tz = new Date().getTimezoneOffset() * 60e3;      // ticks on local midnight / local hours
   for (let t = Math.ceil((t0 - tz) / step) * step + tz; t <= t1; t += step)
     el("text", { x: x(t), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = c.label(new Date(t));
+  // anomaly spans (shaded) and one-off counter events (ticks) — 24 h chart only (2026-12-19)
+  for (const s of extra.spans || []) {
+    const a = Math.max(t0, new Date(s.start).getTime()), b = s.end ? new Date(s.end).getTime() : t1;
+    if (b <= t0) continue;
+    const r = el("rect", { x: x(a), y: m.t, width: Math.max(2, x(b) - x(a)), height: H - m.t - m.b, fill: css("--warning"), "fill-opacity": 0.18 }, svg);
+    el("title", {}, r).textContent = `${s.label}: ${fmtTime(new Date(a))}–${s.end ? fmtTime(new Date(b)) : "now"}`;
+  }
+  for (const p of extra.points || []) {
+    const t = new Date(p.t).getTime(); if (t < t0) continue;
+    const ln = el("line", { x1: x(t), x2: x(t), y1: m.t, y2: H - m.b, stroke: css("--warning"), "stroke-width": 2, "stroke-dasharray": "2 3" }, svg);
+    el("title", {}, ln).textContent = `${p.label} at ${fmtTime(new Date(t))}`;
+  }
+  // WARNING / ALARM lines only when the axis reaches them (user choice 2026-12-19)
+  for (const [lvl, name, col] of [[extra.warn, "WARNING", "--warning"], [extra.alarm, "ALARM", "--critical"]]) {
+    if (lvl == null || conv(lvl) > yMax) continue;
+    el("line", { x1: m.l, x2: W - m.r, y1: y(conv(lvl)), y2: y(conv(lvl)), stroke: css(col), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+    const lbl = `${name} ${(+conv(lvl).toFixed(2)).toLocaleString("en-US")} ${U().rate}`, ly = y(conv(lvl));
+    el("rect", { x: m.l + 2, y: ly - 15, width: lbl.length * 6.4 + 8, height: 14, rx: 3, fill: css("--surface-1"), "fill-opacity": 0.85 }, svg);
+    el("text", { x: m.l + 6, y: ly - 4, "font-size": 11, "font-weight": 600, fill: css(col) }, svg).textContent = lbl;
+  }
   let seg = [];
   const flush = () => {
     if (seg.length === 1) { const [cx, cy] = seg[0].split(","); el("circle", { cx, cy, r: 2.5, fill: css("--series-1") }, svg); }
@@ -216,6 +238,11 @@ function limits(d) {
   else if (warn != null && now > warn) sum = `<b class="warn">Above the WARNING level</b> — ${f(now)}; ALARM level is ${times(alarm, now)}× higher (${f(alarm)}).`;
   else sum = `<b class="ok">Normal</b> — ${f(now)} is ${times(warn, now)}× below the WARNING level (${f(warn)}) and ${times(alarm, now)}× below the ALARM level (${f(alarm)}).`;
   $("limitsSum").innerHTML = sum;
+  const act = d.anomaly?.active || [], al = $("anomalyLine");
+  if (act.length) {
+    al.innerHTML = `<b>Unusual behaviour</b> — ${act.map((a) => a.label.toLowerCase()).join("; ")}. Compared with this sensor's own normal readings, not a safety limit; shaded on the 24-hour chart.`;
+    al.hidden = false;
+  } else al.hidden = true;
   $("limitsNote").textContent = "Logarithmic scale (each step = 10×). Levels chosen for this proof of concept: WARNING ≈ 3× normal background (Health Physics Society guidance), ALARM = US NRC unrestricted-area limit (0.02 mSv in any one hour). Not regulatory levels — follow your radiation safety officer." + (d.status !== "online" ? " Last known value; the feed is not online." : "");
 
   box.innerHTML = "";

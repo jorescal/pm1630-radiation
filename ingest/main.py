@@ -23,6 +23,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import anomaly
 from flask import Flask, jsonify, request
 from google.cloud import firestore, pubsub_v1
 
@@ -129,14 +130,38 @@ def thresholds_for(device):
     return out
 
 
-def raise_alarm(device, collector, a_type, ts, value=None, threshold=None, details=None):
+def raise_alarm(device, collector, a_type, ts, value=None, threshold=None, details=None, extra=None):
     alarm_id = uuid.uuid4().hex
     rec = {"alarm_id": alarm_id, "ts": ts, "device_id": device, "type": a_type, "value": value,
-           "threshold": threshold, "source": collector, "details": details}
+           "threshold": threshold, "source": collector, "details": details, **(extra or {})}
     fs.collection("alarms").document(alarm_id).set({**rec, "acknowledged": False, "acknowledged_by": None})
     publisher.publish(TOPIC_A, json.dumps({**rec, "ts": us(ts)}).encode()).result(timeout=30)
     log.warning("ALARM %s device=%s value=%s threshold=%s", a_type, device, value, threshold)
     return alarm_id
+
+
+def seed_anomaly_state(dev_ref, until):
+    """First run only: build the anomaly baseline from the last 24 h of minute summaries (no alarms raised)."""
+    state = None
+    try:
+        docs = (dev_ref.collection("minutes").where("ts", ">=", until - timedelta(hours=24))
+                .where("ts", "<", until).order_by("ts").stream())
+        prev_ts = None
+        for d in docs:
+            m = d.to_dict()
+            if m.get("rate_mean_uSvh") is None:
+                continue
+            dt = (m["ts"] - prev_ts).total_seconds() if prev_ts else 60.0
+            state, _ = anomaly.step(state, {"mean": m["rate_mean_uSvh"], "min": m.get("rate_min_uSvh", m["rate_mean_uSvh"]),
+                                            "max": m.get("rate_max_uSvh", m["rate_mean_uSvh"]), "increment": None,
+                                            "dt_s": dt, "reset": False, "expected_increment": None})
+            prev_ts = m["ts"]
+        if state:
+            state["active"] = []
+            log.info("anomaly baseline seeded: %.4f uSv/h over %.0f min", state["base_mean"], state["base_min"])
+    except Exception as e:   # never block ingest on seeding
+        log.error("anomaly seed failed: %s", e)
+    return state
 
 
 @app.get("/health")   # note: Cloud Run's front end reserves /healthz, so it never reaches the app
@@ -191,6 +216,10 @@ def batch():
         increment = last["dose_uSv"] - prev_dose          # covers gaps between batches
     else:
         increment = max(0.0, last["dose_uSv"] - first["dose_uSv"])  # first batch / reset / replay
+    counter_reset = (prev_dose is not None and prev_ts is not None and prev_ts < first["ts"]
+                     and last["dose_uSv"] < prev_dose)
+    span_s = (last["ts"] - prev_ts).total_seconds() if prev_ts is not None and prev_ts < first["ts"] \
+        else max((last["ts"] - first["ts"]).total_seconds() + 1, 1.0)
     rates = [r["dose_rate_uSvh"] for r in rows]
     summary = {
         "rate_min_uSvh": min(rates), "rate_mean_uSvh": sum(rates) / len(rates), "rate_max_uSvh": max(rates),
@@ -228,6 +257,21 @@ def batch():
             rate_update["alarm_state_ts"] = last["ts"]
     if is_newest:
         rate_update.update({"rate_warn_uSvh": r_warn, "rate_alarm_uSvh": r_high})
+
+    # behavioural anomalies (2026-12-19) — see anomaly.py; one alarm per episode start/clear, one per one-off
+    anomaly_update = {}
+    if is_newest:
+        a_state = prev.get("anomaly_state") or seed_anomaly_state(dev_ref, last["ts"])
+        a_state, a_events = anomaly.step(a_state, {
+            "mean": summary["rate_mean_uSvh"], "min": summary["rate_min_uSvh"], "max": summary["rate_max_uSvh"],
+            "increment": increment, "dt_s": span_s, "reset": counter_reset,
+            "expected_increment": summary["rate_mean_uSvh"] * span_s / 3600.0})
+        for e in a_events:
+            a_type = "anomaly_cleared" if e["kind"] == "clear" else f"anomaly_{e['anomaly']}"
+            a_id = raise_alarm(device, collector, a_type, last["ts"], e["value"], e["threshold"], details=e["details"],
+                               extra={"anomaly": e["anomaly"], "anomaly_kind": e["kind"]})
+            alarm_id = alarm_id or a_id
+        anomaly_update = {"anomaly_state": a_state, "anomalies_active": a_state.get("active", [])}
     batt_prev = prev.get("battery_state", "ok")
     batt_state, batt_update = batt_prev, {}
     if is_newest:
@@ -244,7 +288,7 @@ def batch():
         if batt_state != batt_prev or "battery_state" not in prev:
             batt_update["battery_state_ts"] = last["ts"]
     if is_newest:
-        dev_ref.set({**batt_update, **rate_update,
+        dev_ref.set({**batt_update, **rate_update, **anomaly_update,
             "last_seen": now, "last_reading_ts": last["ts"], "last_dose_uSv": last["dose_uSv"],
             "last_rate_uSvh": last["dose_rate_uSvh"], "rate_mean_1m_uSvh": summary["rate_mean_uSvh"],
             "battery_pct": last["battery_pct"], "dr_statistics_pct": last["dr_statistics_pct"],

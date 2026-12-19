@@ -135,6 +135,38 @@ def _refresh_minutes(now):
     return n
 
 
+ANOMALY_LABEL = {"rate_above_normal": "Dose rate above its normal level", "drift": "Slow change from the normal level",
+                 "stuck_sensor": "Sensor output frozen", "dose_reset": "Dose counter reset on the device",
+                 "dose_jump": "Dose counter jumped more than the rate explains"}
+
+
+def _anomaly_spans(now):
+    """Last 24 h of anomaly alarms -> spans [{anomaly, label, start, end}] (end None = still active) and
+    one-off points. Only types and times are published — never device ids or details."""
+    since = now - timedelta(hours=24)
+    spans, points, open_ = [], [], {}
+    try:
+        docs = fs.collection("alarms").where("ts", ">=", since - timedelta(hours=24)).order_by("ts").stream()
+        for d in docs:
+            a = d.to_dict()
+            if a.get("device_id") != DEVICE_ID or not str(a.get("type", "")).startswith("anomaly_"):
+                continue
+            kind, name, ts = a.get("anomaly_kind"), a.get("anomaly"), a["ts"]
+            if kind == "start":
+                open_[name] = ts
+            elif kind == "clear" and name in open_:
+                st = open_.pop(name)
+                if ts >= since:
+                    spans.append({"anomaly": name, "label": ANOMALY_LABEL.get(name, name), "start": max(st, since).isoformat(), "end": ts.isoformat()})
+            elif kind == "point" and ts >= since:
+                points.append({"anomaly": name, "label": ANOMALY_LABEL.get(name, name), "t": ts.isoformat()})
+        for name, st in open_.items():
+            spans.append({"anomaly": name, "label": ANOMALY_LABEL.get(name, name), "start": max(st, since).isoformat(), "end": None})
+    except Exception as e:
+        log.error("anomaly spans failed: %s", e)
+    return spans, points
+
+
 def _build(now):
     cfg = fs.collection("config").document("public").get()
     cfg = cfg.to_dict() if cfg.exists else {}
@@ -142,6 +174,7 @@ def _build(now):
         return {"enabled": False, "generated_at": now.isoformat()}
     read = _refresh_minutes(now)
     dev = fs.collection("devices").document(DEVICE_ID).get().to_dict() or {}
+    spans, points = _anomaly_spans(now)
     seen = dev.get("last_seen")
     age = (now - seen).total_seconds() if seen else None
     status = "offline" if dev.get("status") == "offline" else ("stale" if age is None or age > STALE_S else "online")
@@ -177,6 +210,11 @@ def _build(now):
             "state": dev.get("battery_state") or "unknown",
             "low_pct": dev.get("battery_low_pct", 20), "critical_pct": dev.get("battery_critical_pct", 10),
         } if dev.get("battery_pct") is not None else None,
+        # behavioural anomalies (2026-12-19): what is active now + 24 h of spans / one-off points for the chart
+        "anomaly": {
+            "active": [{"anomaly": a, "label": ANOMALY_LABEL.get(a, a)} for a in (dev.get("anomalies_active") or [])],
+            "spans_24h": spans, "points_24h": points,
+        },
         # radiation level vs the project's POC thresholds (2026-12-18): normal / rate_warning / rate_high
         "radiation": {
             "state": dev.get("alarm_state") or "normal",

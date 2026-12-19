@@ -66,7 +66,7 @@
 
       <section class="card">
         <h2>Alarms (latest 20) <small id="alarmCount" class="count"></small></h2>
-        <p class="note">Dose-rate levels (project POC choice, 2026-12-18): WARNING above 0.4 µSv/h (≈3× background, HPS guidance), ALARM above 20 µSv/h (US NRC 10 CFR 20.1301 unrestricted-area limit); evaluated on each minute's highest reading, cleared below 90 % of the level. Not regulatory investigation levels — a customer's RSO sets those. Acknowledging records your e-mail and the server time; it cannot be undone.</p>
+        <p class="note">Dose-rate levels (project POC choice, 2026-12-18): WARNING above 0.4 µSv/h (≈3× background, HPS guidance), ALARM above 20 µSv/h (US NRC 10 CFR 20.1301 unrestricted-area limit); evaluated on each minute's highest reading, cleared below 90 % of the level. Behavioural anomalies (`anomaly_*`, compared with this sensor's own 24 h baseline): dose rate above normal (3σ, ≥ 2 min), slow drift (≥ 15 min), frozen sensor (≥ 30 min), dose counter reset / jump. Not regulatory investigation levels — a customer's RSO sets those. Acknowledging records your e-mail and the server time; it cannot be undone.</p>
         <div class="tablewrap"><table id="alarmTable"><thead><tr><th>Time</th><th>Type</th><th>Value / details</th><th>Threshold</th><th>Source</th><th>Acknowledged</th></tr></thead><tbody></tbody></table></div>
       </section>
     </main>
