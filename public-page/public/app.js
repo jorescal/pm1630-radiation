@@ -75,7 +75,7 @@ function render() {
   $("t-status").innerHTML = `<span class="status"><span class="dot" style="background:${st[1]}"></span>${st[0]}</span>`;
   const rad = d.radiation || {}, ab = $("alarmBanner");
   if (rad.state === "rate_high" && rad.alarm_uSvh != null) {
-    const lim = `${num(conv(rad.alarm_uSvh), U().dpRate)} ${U().rate}`;
+    const lim = `${(+conv(rad.alarm_uSvh).toFixed(2)).toLocaleString("en-US")} ${U().rate}`;
     ab.innerHTML = `⚠ RADIATION ALARM — dose rate above ${lim}` +
       `<small>Project alarm level for this proof of concept (US NRC unrestricted-area limit, 0.02 mSv in any one hour). ` +
       `Not a calibrated measurement — follow your radiation safety officer's procedures.${d.status !== "online" ? " Last known state; the feed is not online." : ""}</small>`;
