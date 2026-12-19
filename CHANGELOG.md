@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-18 [section] Dose-rate alarm levels: WARNING 0.4 / ALARM 20 µSv/h in `config/thresholds` (project-owner POC choice; HPS 3× background, NRC 10 CFR 20.1301(a)(2)); ingest 3-level `rate_level()` on each batch max with 10 % clear margin; public API `radiation {state, warn, alarm}`; public page red ALARM banner; dashboard note. `tools/rate_alarm_deploy.sh`. Verified live (normal) + simulated ALARM banner.
 - 2026-12-17 [section] Item 29 closed: weekly charging routine (user decision), battery alarms as safety net; permanent BLE connection kept.
 - 2026-12-17 [section] Item 28 closed: `tools/cleanup_test_device.sh` removed the 2026-10-08 test data (2 `raw_batches` rows, Firestore `devices/test-device`).
 - 2026-12-17 [section] Item 33 closed: PRTG sensor "PM1630 data freshness (lab to GCP)" #15305 (public API `reading_age_s`, Warning > 300 s / Down > 600 s) and fallback DNS 1.1.1.1 on gcp-bridge CT 205 (**hub interface change**). Item 32 live test passed (collector stopped 4 min → one offline, one online).
