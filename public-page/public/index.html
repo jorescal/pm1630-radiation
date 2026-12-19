@@ -31,6 +31,12 @@
           <div class="tile"><div class="k">Device battery</div><div class="v" id="t-batt">—</div><div class="s" id="t-battnote"></div></div>
           <div class="tile"><div class="k">Dose recorded today</div><div class="v"><span id="t-today">—</span> <small class="u-dose">µSv</small></div><div class="s" id="t-todaynote"></div></div>
         </section>
+        <section class="card" id="limitsCard" hidden>
+          <h2>How close to the limits</h2>
+          <p class="limits-sum" id="limitsSum"></p>
+          <div class="gauge" id="limitsGauge"></div>
+          <p class="note" id="limitsNote"></p>
+        </section>
         <section class="card">
           <h2>Dose rate, last 24 hours</h2>
           <p class="note">15-minute averages · <span class="u-rate">µSv/h</span> · gaps mean no data reached the server</p>

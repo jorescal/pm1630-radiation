@@ -73,6 +73,7 @@ function render() {
   $("label").textContent = d.label || "PM1630 radiation monitor";
   const st = { online: ["Online", "var(--good)"], stale: ["No recent data", "var(--warning)"], offline: ["Offline", "var(--critical)"] }[d.status] || ["Unknown", "var(--warning)"];
   $("t-status").innerHTML = `<span class="status"><span class="dot" style="background:${st[1]}"></span>${st[0]}</span>`;
+  limits(d);
   const rad = d.radiation || {}, ab = $("alarmBanner");
   if (rad.state === "rate_high" && rad.alarm_uSvh != null) {
     const lim = `${(+conv(rad.alarm_uSvh).toFixed(2)).toLocaleString("en-US")} ${U().rate}`;
@@ -199,3 +200,47 @@ window.addEventListener("resize", () => data && data.enabled && render());
 setUnit(unit);
 load();
 setInterval(load, 60000);
+
+// "How close to the limits" (2026-12-19): log-scale gauge of the 1-min dose rate vs the WARNING / ALARM levels.
+function limits(d) {
+  const rad = d.radiation || {}, card = $("limitsCard"), box = $("limitsGauge");
+  const warn = rad.warn_uSvh, alarm = rad.alarm_uSvh, now = d.rate_now_uSvh;
+  if (warn == null && alarm == null) { card.hidden = true; return; }
+  card.hidden = false;
+  const peak = Math.max(0, ...(d.series_15min || []).map((p) => p.rate_max_uSvh || 0)) || null;
+  const f = (v) => (+conv(v).toFixed(v >= 1 ? 1 : 3)).toLocaleString("en-US") + " " + U().rate;
+  const times = (a, b) => { const r = a / b; return r >= 10 ? Math.round(r).toLocaleString("en-US") : r.toFixed(1); };
+  let sum;
+  if (now == null) sum = `No current reading — limits: WARNING above <b class="warn">${f(warn)}</b>, ALARM above <b class="alarm">${f(alarm)}</b>.`;
+  else if (alarm != null && now > alarm) sum = `<b class="alarm">Above the ALARM level</b> — ${f(now)} is ${times(now, alarm)}× the ALARM level (${f(alarm)}).`;
+  else if (warn != null && now > warn) sum = `<b class="warn">Above the WARNING level</b> — ${f(now)}; ALARM level is ${times(alarm, now)}× higher (${f(alarm)}).`;
+  else sum = `<b class="ok">Normal</b> — ${f(now)} is ${times(warn, now)}× below the WARNING level (${f(warn)}) and ${times(alarm, now)}× below the ALARM level (${f(alarm)}).`;
+  $("limitsSum").innerHTML = sum;
+  $("limitsNote").textContent = "Logarithmic scale (each step = 10×). Levels chosen for this proof of concept: WARNING ≈ 3× normal background (Health Physics Society guidance), ALARM = US NRC unrestricted-area limit (0.02 mSv in any one hour). Not regulatory levels — follow your radiation safety officer." + (d.status !== "online" ? " Last known value; the feed is not online." : "");
+
+  box.innerHTML = "";
+  const W = box.clientWidth, Hh = box.clientHeight, m = { l: 8, r: 8 }, barY = 36, barH = 14;
+  const lo = 0.05, hi = 100, lx = (v) => m.l + (Math.log10(Math.min(hi, Math.max(lo, v))) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * (W - m.l - m.r);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${Hh}`, role: "img", "aria-label": `Dose rate ${now} µSv/h against WARNING ${warn} and ALARM ${alarm} µSv/h, logarithmic scale` }, box);
+  const zone = (a, b, c, o) => el("rect", { x: lx(a), y: barY, width: Math.max(0, lx(b) - lx(a)), height: barH, fill: css(c), "fill-opacity": o }, svg);
+  zone(lo, warn ?? alarm, "--good", 0.55); if (warn != null && alarm != null) zone(warn, alarm, "--warning", 0.65); zone(alarm ?? warn, hi, "--critical", 0.65);
+  for (const t of [0.1, 1, 10, 100]) {
+    el("line", { x1: lx(t), x2: lx(t), y1: barY + barH, y2: barY + barH + 4, stroke: css("--axis") }, svg);
+    el("text", { x: lx(t), y: barY + barH + 16, "text-anchor": t === 100 ? "end" : "middle", "font-size": 11, fill: css("--text-secondary") }, svg).textContent = (+conv(t).toFixed(1)).toLocaleString("en-US");
+  }
+  const mark = (v, label, col) => {
+    if (v == null) return;
+    el("line", { x1: lx(v), x2: lx(v), y1: barY - 4, y2: barY + barH + 4, stroke: css(col), "stroke-width": 2 }, svg);
+    el("text", { x: lx(v), y: barY + barH + 30, "text-anchor": lx(v) > W - 70 ? "end" : "middle", "font-size": 11, "font-weight": 600, fill: css(col) }, svg).textContent = label;
+  };
+  mark(warn, `WARNING ${f(warn)}`, "--warning"); mark(alarm, `ALARM ${f(alarm)}`, "--critical");
+  if (peak != null) {
+    el("line", { x1: lx(peak), x2: lx(peak), y1: barY, y2: barY + barH, stroke: css("--text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "3 2" }, svg);
+    el("title", {}, svg.lastChild).textContent = `Highest reading in the last 24 h: ${f(peak)}`;
+  }
+  if (now != null) {
+    const x = lx(now);
+    el("path", { d: `M${x - 7},${barY - 14} L${x + 7},${barY - 14} L${x},${barY - 3} Z`, fill: css("--text-primary") }, svg);
+    el("text", { x, y: barY - 18, "text-anchor": x < 60 ? "start" : x > W - 60 ? "end" : "middle", "font-size": 12, "font-weight": 600, fill: css("--text-primary") }, svg).textContent = `now ${f(now)}` + (peak != null ? `  ·  24 h peak ${f(peak)}` : "");
+  }
+}
