@@ -177,6 +177,11 @@ def _build(now):
             "state": dev.get("battery_state") or "unknown",
             "low_pct": dev.get("battery_low_pct", 20), "critical_pct": dev.get("battery_critical_pct", 10),
         } if dev.get("battery_pct") is not None else None,
+        # radiation level vs the project's POC thresholds (2026-12-18): normal / rate_warning / rate_high
+        "radiation": {
+            "state": dev.get("alarm_state") or "normal",
+            "warn_uSvh": dev.get("rate_warn_uSvh"), "alarm_uSvh": dev.get("rate_alarm_uSvh"),
+        },
         "dose_today_uSv": round(sum(m.get("dose_increment_uSv") or 0.0 for m in today), 4),
         "today_minutes": len(today),
         "series_15min": series,

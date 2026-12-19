@@ -76,3 +76,10 @@ th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; b
 /* public page additions */
 .wrap { max-width: 1100px; margin: 0 auto; }
 .foot { color: var(--text-secondary); font-size: 12px; padding: 4px 20px 0; }
+
+/* radiation ALARM banner (2026-12-18) — shown only while the dose rate is above the POC alarm level */
+.alarm-banner { background: var(--critical); color: #fff; padding: 12px 20px; font-size: 15px; font-weight: 600;
+  animation: alarm-pulse 1.6s ease-in-out infinite; }
+.alarm-banner small { color: #fff; opacity: .9; font-weight: 400; display: block; margin-top: 2px; }
+@keyframes alarm-pulse { 50% { filter: brightness(1.15); } }
+@media (prefers-reduced-motion: reduce) { .alarm-banner { animation: none; } }

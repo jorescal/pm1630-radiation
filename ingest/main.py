@@ -54,6 +54,25 @@ BATTERY_LOW_PCT = float(os.environ.get("BATTERY_LOW_PCT", "20"))
 BATTERY_CRITICAL_PCT = float(os.environ.get("BATTERY_CRITICAL_PCT", "10"))
 BATTERY_HYSTERESIS = float(os.environ.get("BATTERY_HYSTERESIS", "5"))
 _BATT_ORDER = {"ok": 0, "low": 1, "critical": 2}
+_RATE_ORDER = {"normal": 0, "rate_warning": 1, "rate_high": 2}
+RATE_CLEAR_FRACTION = float(os.environ.get("RATE_CLEAR_FRACTION", "0.9"))
+
+
+def rate_level(rate, prev, warn, high, clear=RATE_CLEAR_FRACTION):
+    """normal / rate_warning / rate_high from a batch's max dose rate. Worse levels apply at once; a better level
+    needs the rate below clear x the level being left (no flapping at the edge). A level set to None is off."""
+    prev = prev if prev in _RATE_ORDER else "normal"
+    def lvl(f):
+        if high is not None and rate > high * f:
+            return "rate_high"
+        if warn is not None and rate > warn * f:
+            return "rate_warning"
+        return "normal"
+    raw = lvl(1.0)
+    if _RATE_ORDER[raw] >= _RATE_ORDER[prev]:
+        return raw
+    eased = lvl(clear)
+    return eased if _RATE_ORDER[eased] < _RATE_ORDER[prev] else prev
 
 
 def battery_state(pct, prev, low, crit, hyst=BATTERY_HYSTERESIS):
@@ -97,7 +116,9 @@ def us(dt):
 
 def thresholds_for(device):
     """config/thresholds: {"default": {...}, "devices": {"<id>": {...}}}.
-    Keys: rate_uSvh_max (number). Missing/None = no radiation alarm (never invented here)."""
+    Keys: rate_uSvh_warn, rate_uSvh_max (numbers, µSv/h). Missing/None = that level is off (never invented here).
+    2026-12-18: default {rate_uSvh_warn: 0.4, rate_uSvh_max: 20} chosen by the project owner for the POC
+    (≈3× background per HPS guidance; NRC 10 CFR 20.1301 unrestricted-area 0.02 mSv in any one hour)."""
     if time.time() - _threshold_cache["at"] > 60:
         snap = fs.collection("config").document("thresholds").get()
         _threshold_cache["doc"] = (snap.to_dict() or {}) if snap.exists else {}
@@ -189,14 +210,24 @@ def batch():
     is_newest = prev_ts is None or last["ts"] >= prev_ts   # replayed old batches don't overwrite live state
     alarm_state = prev.get("alarm_state", "normal")
     alarm_id = None
-    th = thresholds_for(device).get("rate_uSvh_max")
-    if is_newest and th is not None:
-        if summary["rate_max_uSvh"] > float(th) and alarm_state != "rate_high":
-            alarm_id = raise_alarm(device, collector, "rate_high", last["ts"], summary["rate_max_uSvh"], float(th))
-            alarm_state = "rate_high"
-        elif summary["rate_max_uSvh"] <= float(th) and alarm_state == "rate_high":
-            raise_alarm(device, collector, "rate_cleared", last["ts"], summary["rate_max_uSvh"], float(th))
-            alarm_state = "normal"
+    th_r = thresholds_for(device)
+    r_warn = float(th_r["rate_uSvh_warn"]) if th_r.get("rate_uSvh_warn") is not None else None
+    r_high = float(th_r["rate_uSvh_max"]) if th_r.get("rate_uSvh_max") is not None else None
+    rate_update = {}
+    if is_newest and (r_warn is not None or r_high is not None):
+        new_state = rate_level(summary["rate_max_uSvh"], alarm_state, r_warn, r_high)
+        if new_state != alarm_state:
+            worse = _RATE_ORDER[new_state] > _RATE_ORDER.get(alarm_state, 0)
+            thr = (r_high if new_state == "rate_high" else r_warn) if worse else \
+                  (r_high if alarm_state == "rate_high" else r_warn)
+            a_type = new_state if worse else "rate_cleared"
+            details = (f"dose rate {summary['rate_max_uSvh']:.3f} uSv/h > {thr:g} uSv/h" if worse else
+                       f"dose rate back to {summary['rate_max_uSvh']:.3f} uSv/h ({alarm_state} -> {new_state})")
+            alarm_id = raise_alarm(device, collector, a_type, last["ts"], summary["rate_max_uSvh"], thr, details=details)
+            alarm_state = new_state
+            rate_update["alarm_state_ts"] = last["ts"]
+    if is_newest:
+        rate_update.update({"rate_warn_uSvh": r_warn, "rate_alarm_uSvh": r_high})
     batt_prev = prev.get("battery_state", "ok")
     batt_state, batt_update = batt_prev, {}
     if is_newest:
@@ -213,7 +244,7 @@ def batch():
         if batt_state != batt_prev or "battery_state" not in prev:
             batt_update["battery_state_ts"] = last["ts"]
     if is_newest:
-        dev_ref.set({**batt_update,
+        dev_ref.set({**batt_update, **rate_update,
             "last_seen": now, "last_reading_ts": last["ts"], "last_dose_uSv": last["dose_uSv"],
             "last_rate_uSvh": last["dose_rate_uSvh"], "rate_mean_1m_uSvh": summary["rate_mean_uSvh"],
             "battery_pct": last["battery_pct"], "dr_statistics_pct": last["dr_statistics_pct"],
