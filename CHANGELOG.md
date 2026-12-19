@@ -2,6 +2,7 @@
 
 Format: `YYYY-MM-DD [origin] summary`. Origin is `hub`, `section` or `import`.
 
+- 2026-12-19 [section] Behavioural anomaly alerts: `ingest/anomaly.py` (+ tests) — rate above normal (3σ over 24 h baseline), drift, stuck sensor, dose counter reset/jump; baseline seeded from 24 h of minutes. Public: anomaly line, shaded 24 h spans, WARNING/ALARM lines when in range; dashboard note. `tools/anomaly_deploy.sh`. Verified live.
 - 2026-12-19 [section] Public page: "How close to the limits" card — plain-words distance to WARNING/ALARM and a log-scale gauge (now + 24 h peak). Hosting-only deploy, verified live.
 - 2026-12-18 [section] Dose-rate alarm levels: WARNING 0.4 / ALARM 20 µSv/h in `config/thresholds` (project-owner POC choice; HPS 3× background, NRC 10 CFR 20.1301(a)(2)); ingest 3-level `rate_level()` on each batch max with 10 % clear margin; public API `radiation {state, warn, alarm}`; public page red ALARM banner; dashboard note. `tools/rate_alarm_deploy.sh`. Verified live (normal) + simulated ALARM banner.
 - 2026-12-17 [section] Item 29 closed: weekly charging routine (user decision), battery alarms as safety net; permanent BLE connection kept.
